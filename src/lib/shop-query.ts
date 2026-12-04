@@ -1,8 +1,9 @@
-import { categories, categoryBySlug } from "@/data/categories";
-import { products } from "@/data/catalog";
-import type { CategorySlug, Product } from "@/data/types";
+// Shop filtering, sorting and search over the published catalogue. Pure: the caller passes the data in.
+import type { Category, CategorySlug, FilterAttribute, ProductCard } from "@/data/types";
 import { digitsOnly, normalizeSearch } from "./format";
 import { basePrice, byNewest, byPopular, productDiscount } from "./product";
+
+type Product = ProductCard;
 
 export const SORTS = {
   popular: "پرطرفدارترین",
@@ -22,8 +23,8 @@ export interface ShopQuery {
   cat: CategorySlug[];
   type: string[];
   brand: string[];
-  material: string[];
-  flavor: string[];
+  /** Attribute filters: slug → chosen values */
+  attrs: Record<string, string[]>;
   min: number;
   max: number;
   sale: boolean;
@@ -37,14 +38,14 @@ export interface ShopQuery {
 }
 
 export const EMPTY_QUERY: ShopQuery = {
-  q: "", cat: [], type: [], brand: [], material: [], flavor: [],
+  q: "", cat: [], type: [], brand: [], attrs: {},
   min: 0, max: 0, sale: false, flash: false, stock: false, rating: 0,
   sort: "popular", page: 1, per: 12, view: "grid",
 };
 
 type RawParams = Record<string, string | string[] | undefined>;
 
-export function parseQuery(params: RawParams): ShopQuery {
+export function parseQuery(params: RawParams, categories: Pick<Category, "slug">[], filters: Pick<FilterAttribute, "slug">[] = []): ShopQuery {
   const all = (key: string) => {
     const value = params[key];
     return value === undefined ? [] : Array.isArray(value) ? value : [value];
@@ -58,8 +59,7 @@ export function parseQuery(params: RawParams): ShopQuery {
     cat: all("cat").filter((value): value is CategorySlug => categories.some((c) => c.slug === value)),
     type: all("type"),
     brand: all("brand"),
-    material: all("material"),
-    flavor: all("flavor"),
+    attrs: Object.fromEntries(filters.map((f): [string, string[]] => [f.slug, all(f.slug).map((v) => v.slice(0, 100)).slice(0, 30)]).filter(([, values]) => values.length)),
     min: int("min"),
     max: int("max"),
     sale: one("sale") === "1",
@@ -76,6 +76,10 @@ export function parseQuery(params: RawParams): ShopQuery {
 export function shopHref(query: Partial<ShopQuery>) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
+    if (key === "attrs") {
+      for (const [slug, values] of Object.entries(value as ShopQuery["attrs"])) values.forEach((v) => params.append(slug, v));
+      continue;
+    }
     if (value === EMPTY_QUERY[key as keyof ShopQuery]) continue;
     if (Array.isArray(value)) value.forEach((v) => params.append(key, v));
     else if (typeof value === "boolean") {
@@ -86,21 +90,25 @@ export function shopHref(query: Partial<ShopQuery>) {
   return search ? `/shop?${search}` : "/shop";
 }
 
-const haystacks = new Map<number, string>();
+// keyed by the product object, so a fresh catalogue after an edit is indexed again
+const haystacks = new WeakMap<Product, string>();
 
-function matchesSearch(product: Product, words: string[]) {
+function matchesSearch(product: Product, words: string[], categoryNames: Map<string, string>) {
   if (!words.length) return true;
-  let text = haystacks.get(product.id);
+  let text = haystacks.get(product);
   if (text === undefined) {
-    text = normalizeSearch([product.name, product.brand, product.type, product.flavor, product.material, product.slug, categoryBySlug[product.category].name].filter(Boolean).join(" "));
-    haystacks.set(product.id, text);
+    text = normalizeSearch([product.name, product.brand, product.type, ...Object.values(product.attrs ?? {}).flat(), product.slug, categoryNames.get(product.category)].filter(Boolean).join(" "));
+    haystacks.set(product, text);
   }
   return words.every((word) => text.includes(word));
 }
 
-export function searchProducts(term: string) {
+const namesOf = (categories: Pick<Category, "slug" | "name">[]) => new Map(categories.map((c) => [c.slug, c.name]));
+
+export function searchProducts<T extends Product>(term: string, products: T[], categories: Pick<Category, "slug" | "name">[]) {
   const words = normalizeSearch(term).split(" ").filter(Boolean);
-  return words.length ? products.filter((p) => matchesSearch(p, words)).sort(byPopular) : [];
+  const names = namesOf(categories);
+  return words.length ? products.filter((p) => matchesSearch(p, words, names)).sort(byPopular) : [];
 }
 
 const SORTERS: Record<SortKey, (a: Product, b: Product) => number> = {
@@ -119,17 +127,23 @@ export interface Facet {
   count: number;
 }
 
-export function queryProducts(query: ShopQuery) {
+export interface AttributeFacet {
+  slug: string;
+  name: string;
+  items: Facet[];
+}
+
+export function queryProducts<T extends Product>(query: ShopQuery, products: T[], categories: Pick<Category, "slug" | "name">[], filters: FilterAttribute[] = []) {
   const words = normalizeSearch(query.q).split(" ").filter(Boolean);
+  const names = namesOf(categories);
   // facet counts follow search and category, so a choice never empties its own list
-  const searched = products.filter((p) => matchesSearch(p, words));
+  const searched = products.filter((p) => matchesSearch(p, words, names));
   const scoped = query.cat.length ? searched.filter((p) => query.cat.includes(p.category)) : searched;
   const matched = scoped.filter(
     (p) =>
       (!query.type.length || query.type.includes(p.type)) &&
       (!query.brand.length || query.brand.includes(p.brand)) &&
-      (!query.material.length || query.material.includes(p.material ?? "")) &&
-      (!query.flavor.length || query.flavor.includes(p.flavor ?? "")) &&
+      Object.entries(query.attrs).every(([slug, chosen]) => !chosen.length || (p.attrs?.[slug] ?? []).some((v) => chosen.includes(v))) &&
       (!query.min || basePrice(p) >= query.min) &&
       (!query.max || basePrice(p) <= query.max) &&
       (!query.sale || productDiscount(p) > 0) &&
@@ -140,12 +154,25 @@ export function queryProducts(query: ShopQuery) {
   const sorter = SORTERS[query.sort];
   matched.sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0) || sorter(a, b));
 
-  const facet = (key: "type" | "brand" | "material" | "flavor"): Facet[] => {
-    const counts = new Map<string, number>();
-    for (const p of scoped) if (p[key]) counts.set(p[key], (counts.get(p[key]) ?? 0) + 1);
-    for (const chosen of query[key]) if (!counts.has(chosen)) counts.set(chosen, 0);
-    return [...counts].map(([value, count]) => ({ value, label: value, count })).sort((a, b) => b.count - a.count);
+  const toFacets = (counts: Map<string, number>, chosen: string[]): Facet[] => {
+    for (const value of chosen) if (!counts.has(value)) counts.set(value, 0);
+    return [...counts].map(([value, count]) => ({ value, label: value, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "fa"));
   };
+  const facet = (key: "type" | "brand"): Facet[] => {
+    const counts = new Map<string, number>();
+    for (const p of scoped) {
+      const value = p[key];
+      if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    return toFacets(counts, query[key]);
+  };
+  // an attribute shows up once some product in scope has a value for it
+  const attributeFacets: AttributeFacet[] = filters.flatMap((filter) => {
+    const counts = new Map<string, number>();
+    for (const p of scoped) for (const value of new Set(p.attrs?.[filter.slug] ?? [])) counts.set(value, (counts.get(value) ?? 0) + 1);
+    const items = toFacets(counts, query.attrs[filter.slug] ?? []);
+    return items.length ? [{ slug: filter.slug, name: filter.name, items }] : [];
+  });
 
   const pages = Math.max(1, Math.ceil(matched.length / query.per));
   const page = Math.min(query.page, pages);
@@ -158,10 +185,9 @@ export function queryProducts(query: ShopQuery) {
       cat: categories.map((c): Facet => ({ value: c.slug, label: c.name, count: searched.filter((p) => p.category === c.slug).length })),
       type: facet("type"),
       brand: facet("brand"),
-      material: facet("material"),
-      flavor: facet("flavor"),
+      attrs: attributeFacets,
     },
   };
 }
 
-export type ShopResult = ReturnType<typeof queryProducts>;
+export type ShopResult = ReturnType<typeof queryProducts<ProductCard>>;

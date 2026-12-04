@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { categoryBySlug } from "@/data/categories";
+import { useStorefront } from "@/components/storefront-context";
 import type { CategorySlug } from "@/data/types";
 import { digitsOnly, fa, faRating } from "@/lib/format";
 import type { Facet, ShopQuery, ShopResult } from "@/lib/shop-query";
@@ -119,25 +119,24 @@ function CheckList({ name, items, selected, onChange }: { name: string; items: F
 }
 
 export function Filters({ query, facets, update }: { query: ShopQuery; facets: ShopResult["facets"]; update: Update }) {
+  const { categoryBySlug } = useStorefront();
   const toggles = [
     ["stock", "فقط کالاهای موجود"],
     ["sale", "دارای تخفیف"],
     ["flash", "تخفیف‌های لحظه‌ای"],
   ] as const;
 
-  const groups: { id: "type" | "brand" | "material" | "flavor"; title: string }[] = [
+  const groups: { id: "type" | "brand"; title: string }[] = [
     { id: "type", title: "نوع" },
-    { id: "flavor", title: "طعم" },
     { id: "brand", title: "برند" },
-    { id: "material", title: "جنس" },
   ];
   const trigger = "heading py-3 text-[0.8125rem] hover:no-underline";
 
   function changeCategory(next: string[]) {
     const cat = next as CategorySlug[];
     // keep only the types that still exist in the chosen categories
-    const type = cat.length ? query.type.filter((t) => cat.some((c) => categoryBySlug[c].types.includes(t))) : query.type;
-    update({ cat, type, brand: [], material: [], flavor: [] });
+    const type = cat.length ? query.type.filter((t) => cat.some((c) => categoryBySlug[c]?.types.includes(t))) : query.type;
+    update({ cat, type, brand: [], attrs: {} });
   }
 
   return (
@@ -150,7 +149,7 @@ export function Filters({ query, facets, update }: { query: ShopQuery; facets: S
           </label>
         ))}
       </div>
-      <Accordion type="multiple" defaultValue={["cat", "price", "type", ...groups.filter((g) => query[g.id].length).map((g) => g.id)]}>
+      <Accordion type="multiple" defaultValue={["cat", "price", "type", ...groups.filter((g) => query[g.id].length).map((g) => g.id), ...Object.keys(query.attrs).map((slug) => `attr:${slug}`)]}>
         <AccordionItem value="cat">
           <AccordionTrigger className={trigger}>دسته‌بندی</AccordionTrigger>
           <AccordionContent>
@@ -173,6 +172,14 @@ export function Filters({ query, facets, update }: { query: ShopQuery; facets: S
             </AccordionItem>
           ) : null,
         )}
+        {facets.attrs.map(({ slug, name, items }) => (
+          <AccordionItem key={slug} value={`attr:${slug}`}>
+            <AccordionTrigger className={trigger}>{name}</AccordionTrigger>
+            <AccordionContent>
+              <CheckList name={name} items={items} selected={query.attrs[slug] ?? []} onChange={(next) => update({ attrs: { ...query.attrs, [slug]: next } })} />
+            </AccordionContent>
+          </AccordionItem>
+        ))}
         <AccordionItem value="rating">
           <AccordionTrigger className={trigger}>امتیاز</AccordionTrigger>
           <AccordionContent>

@@ -3,19 +3,19 @@ import Link from "next/link";
 import { ArrowUpLeft, SlidersHorizontal, Zap } from "lucide-react";
 import { Price } from "@/components/product/price";
 import { Countdown } from "@/components/shared/countdown";
-import { site } from "@/config/site";
-import type { Product } from "@/data/types";
+import type { ProductCard } from "@/data/types";
+import type { Slide } from "./hero-slides";
 import { HeroSlider } from "./hero-slider";
 
-export function Hero({ featured }: { featured: Product }) {
+export function Hero({ featured, slides, siteName }: { featured?: ProductCard; slides: Slide[]; siteName: string }) {
   return (
     <section aria-labelledby="hero-title" className="shell pt-3 lg:pt-4">
-      <h1 id="hero-title" className="sr-only">{site.name}؛ فروشگاه تخصصی قلیان، لوازم جانبی و دخانیات</h1>
+      <h1 id="hero-title" className="sr-only">{siteName}؛ فروشگاه تخصصی قلیان، لوازم جانبی و دخانیات</h1>
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <HeroSlider />
+        <HeroSlider slides={slides} />
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-1 lg:grid-rows-[1fr_auto]">
-          <Link href={`/product/${featured.slug}`} className="group relative flex flex-col overflow-hidden rounded-3xl border bg-white p-3 transition-colors hover:border-input lg:p-4">
+          {featured && <Link href={`/product/${featured.slug}`} className="group relative flex flex-col overflow-hidden rounded-3xl border bg-white p-3 transition-colors hover:border-input lg:p-4">
             <span className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-semibold">
                 <span className="grid size-7 place-items-center rounded-lg bg-accent text-brand">
@@ -32,7 +32,7 @@ export function Hero({ featured }: { featured: Product }) {
             </span>
             <span className="line-clamp-1 text-xs font-semibold lg:text-[0.8125rem]">{featured.name}</span>
             <Price option={featured.options[0]} />
-          </Link>
+          </Link>}
 
           <Link href="#builder" className="group relative isolate flex min-h-40 flex-col justify-between overflow-hidden rounded-3xl bg-[linear-gradient(135deg,#101633,#2a4bc4)] p-3 text-white lg:min-h-44 lg:p-4">
             <Image src="/images/studio/builder-qalyan.webp" alt="" width={400} height={400} className="absolute -bottom-6 -left-6 -z-10 w-[68%] max-w-44 transition-transform duration-500 group-hover:-translate-y-1 group-hover:rotate-3" />

@@ -1,0 +1,742 @@
+// Kamangari database schema
+//
+// Conventions (Laravel style):
+//   - table names are snake_case plurals, column names snake_case
+//   - primary keys and foreign keys are UNSIGNED BIGINT
+//   - every table carries created_at and updated_at
+//   - money is stored in toman as unsigned integers
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ─────────────────────────────────────────────────────────────
+// Administration
+// ─────────────────────────────────────────────────────────────
+
+model Admin {
+  id          BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  name        String    @db.VarChar(100)
+  phone       String    @unique @db.VarChar(20)
+  password    String    @db.VarChar(255)
+  isActive    Boolean   @default(true) @map("is_active")
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamp(0)
+  lastLoginIp String?   @map("last_login_ip") @db.VarChar(45)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  sessions      AdminSession[]
+  media         Media[]
+  posts         Post[]
+  statusChanges OrderStatusHistory[]
+
+  @@map("admins")
+}
+
+model AdminSession {
+  id             BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  adminId        BigInt   @map("admin_id") @db.UnsignedBigInt
+  /// SHA-256 of the session token; the token itself only lives in the cookie
+  tokenHash      String   @unique @map("token_hash") @db.Char(64)
+  ipAddress      String?  @map("ip_address") @db.VarChar(45)
+  userAgent      String?  @map("user_agent") @db.VarChar(255)
+  lastActivityAt DateTime @default(now()) @map("last_activity_at") @db.Timestamp(0)
+  expiresAt      DateTime @map("expires_at") @db.Timestamp(0)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([expiresAt])
+  @@map("admin_sessions")
+}
+
+/// Fixed-window counters for login, form and order throttling
+model RateLimit {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  key       String   @unique @db.VarChar(191)
+  hits      Int      @default(0) @db.UnsignedInt
+  resetAt   DateTime @map("reset_at") @db.Timestamp(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@index([resetAt])
+  @@map("rate_limits")
+}
+
+/// Site-wide key/value settings (contact info, shipping threshold, SEO switches…)
+model Setting {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  key       String   @unique @db.VarChar(100)
+  value     Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("settings")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Media library
+// ─────────────────────────────────────────────────────────────
+
+model MediaFolder {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  parentId  BigInt?  @map("parent_id") @db.UnsignedBigInt
+  name      String   @db.VarChar(100)
+  slug      String   @db.VarChar(100)
+  /// Full path from the root, e.g. "products/images"; also the public URL prefix
+  path      String   @unique @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  parent   MediaFolder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children MediaFolder[] @relation("FolderTree")
+  media    Media[]
+
+  @@index([parentId])
+  @@map("media_folders")
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+}
+
+model Media {
+  id           BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  folderId     BigInt?   @map("folder_id") @db.UnsignedBigInt
+  uploadedById BigInt?   @map("uploaded_by_id") @db.UnsignedBigInt
+  type         MediaType
+  disk         String    @default("s3") @db.VarChar(20)
+  /// Object key in the bucket and public path: <folder path>/<filename>
+  path         String    @unique @db.VarChar(512)
+  filename     String    @db.VarChar(255)
+  originalName String    @map("original_name") @db.VarChar(255)
+  mimeType     String    @map("mime_type") @db.VarChar(100)
+  extension    String    @db.VarChar(10)
+  size         Int       @db.UnsignedInt
+  width        Int?      @db.UnsignedInt
+  height       Int?      @db.UnsignedInt
+  alt          String?   @db.VarChar(255)
+  title        String?   @db.VarChar(255)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  folder        MediaFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  uploadedBy    Admin?         @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  productImages ProductImage[]
+  categories    Category[]
+  brands        Brand[]
+  posts         Post[]
+
+  @@index([folderId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("media")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Catalogue
+// ─────────────────────────────────────────────────────────────
+
+model Category {
+  id              BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  imageId         BigInt?  @map("image_id") @db.UnsignedBigInt
+  name            String   @db.VarChar(100)
+  slug            String   @unique @db.VarChar(120)
+  description     String?  @db.VarChar(255)
+  /// Icon key from the storefront icon set
+  icon            String?  @db.VarChar(50)
+  /// Soft background colour and matching icon colour
+  tint            String   @default("#f1f2f4") @db.VarChar(9)
+  ink             String   @default("#15171c") @db.VarChar(9)
+  /// Tobacco categories always show the health warning
+  isTobacco       Boolean  @default(false) @map("is_tobacco")
+  isActive        Boolean  @default(true) @map("is_active")
+  sortOrder       Int      @default(0) @map("sort_order")
+  metaTitle       String?  @map("meta_title") @db.VarChar(255)
+  metaDescription String?  @map("meta_description") @db.VarChar(500)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  image      Media?              @relation(fields: [imageId], references: [id], onDelete: SetNull)
+  types      ProductType[]
+  products   Product[]
+  attributes CategoryAttribute[]
+
+  @@index([isActive, sortOrder])
+  @@map("categories")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Product attributes (dynamic spec fields, attached to categories)
+// ─────────────────────────────────────────────────────────────
+
+enum AttributeType {
+  /// Free text, e.g. "شش ماه"
+  TEXT
+  /// Number with an optional unit, e.g. 72 سانتی‌متر
+  NUMBER
+  /// One or several of the attribute's options
+  SELECT
+  /// Yes / no
+  CHECKBOX
+}
+
+/// A product attribute defined once (title, description, field type) and attached to categories
+model Attribute {
+  id           BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  name         String        @unique @db.VarChar(100)
+  /// Also the shop filter parameter, e.g. /shop?جنس=استیل
+  slug         String        @unique @db.VarChar(120)
+  description  String?       @db.VarChar(500)
+  type         AttributeType @default(TEXT)
+  /// Shown after number values, e.g. "سانتی‌متر"
+  unit         String?       @db.VarChar(30)
+  /// SELECT only: a product may pick several options
+  isMultiple   Boolean       @default(true) @map("is_multiple")
+  /// A product in an attached category cannot be saved without a value
+  isRequired   Boolean       @default(false) @map("is_required")
+  /// Offered as a filter in the shop
+  isFilterable Boolean       @default(false) @map("is_filterable")
+  sortOrder    Int           @default(0) @map("sort_order")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  options    AttributeOption[]
+  categories CategoryAttribute[]
+  values     ProductAttribute[]
+
+  @@index([sortOrder])
+  @@map("attributes")
+}
+
+/// The choices of a SELECT attribute
+model AttributeOption {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  attributeId BigInt   @map("attribute_id") @db.UnsignedBigInt
+  value       String   @db.VarChar(100)
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  attribute Attribute                @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+  products  ProductAttributeOption[]
+
+  @@unique([attributeId, value])
+  @@map("attribute_options")
+}
+
+/// Which attributes a category's products have, in display order
+model CategoryAttribute {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  categoryId  BigInt   @map("category_id") @db.UnsignedBigInt
+  attributeId BigInt   @map("attribute_id") @db.UnsignedBigInt
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  category  Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  attribute Attribute @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, attributeId])
+  @@index([attributeId])
+  @@map("category_attributes")
+}
+
+/// One product's value for one attribute; the column used depends on the attribute type
+model ProductAttribute {
+  id           BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  productId    BigInt   @map("product_id") @db.UnsignedBigInt
+  attributeId  BigInt   @map("attribute_id") @db.UnsignedBigInt
+  /// TEXT
+  valueText    String?  @map("value_text") @db.VarChar(255)
+  /// NUMBER
+  valueNumber  Decimal? @map("value_number") @db.Decimal(15, 3)
+  /// CHECKBOX
+  valueBoolean Boolean? @map("value_boolean")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  product   Product                  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  attribute Attribute                @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+  /// SELECT
+  options   ProductAttributeOption[]
+
+  @@unique([productId, attributeId])
+  @@index([attributeId])
+  @@map("product_attributes")
+}
+
+/// The options chosen for a product's SELECT attribute
+model ProductAttributeOption {
+  id                 BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  productAttributeId BigInt   @map("product_attribute_id") @db.UnsignedBigInt
+  attributeOptionId  BigInt   @map("attribute_option_id") @db.UnsignedBigInt
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  productAttribute ProductAttribute @relation(fields: [productAttributeId], references: [id], onDelete: Cascade)
+  option           AttributeOption  @relation(fields: [attributeOptionId], references: [id], onDelete: Cascade)
+
+  @@unique([productAttributeId, attributeOptionId])
+  @@index([attributeOptionId])
+  @@map("product_attribute_options")
+}
+
+model ProductType {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  categoryId BigInt   @map("category_id") @db.UnsignedBigInt
+  name       String   @db.VarChar(100)
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  category Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([categoryId, name])
+  @@map("product_types")
+}
+
+model Brand {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  logoId      BigInt?  @map("logo_id") @db.UnsignedBigInt
+  name        String   @unique @db.VarChar(100)
+  slug        String   @unique @db.VarChar(120)
+  description String?  @db.Text
+  isActive    Boolean  @default(true) @map("is_active")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  logo     Media?    @relation(fields: [logoId], references: [id], onDelete: SetNull)
+  products Product[]
+
+  @@map("brands")
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model Product {
+  id              BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  categoryId      BigInt        @map("category_id") @db.UnsignedBigInt
+  productTypeId   BigInt?       @map("product_type_id") @db.UnsignedBigInt
+  brandId         BigInt?       @map("brand_id") @db.UnsignedBigInt
+  name            String        @db.VarChar(255)
+  slug            String        @unique @db.VarChar(255)
+  sku             String?       @unique @db.VarChar(100)
+  summary         String?       @db.Text
+  /// Rich HTML from the editor, sanitised on save
+  description     String?       @db.LongText
+  /// Label for the option picker, e.g. "وزن بسته"
+  optionLabel     String?       @map("option_label") @db.VarChar(100)
+  stock           Int           @default(0) @db.UnsignedInt
+  soldCount       Int           @default(0) @map("sold_count") @db.UnsignedInt
+  rating          Decimal       @default(0) @db.Decimal(2, 1)
+  reviewsCount    Int           @default(0) @map("reviews_count") @db.UnsignedInt
+  isFlash         Boolean       @default(false) @map("is_flash")
+  flashEndsAt     DateTime?     @map("flash_ends_at") @db.Timestamp(0)
+  /// Automatic wholesale discount from this quantity of a single option
+  bulkMin         Int?          @map("bulk_min") @db.UnsignedSmallInt
+  bulkPercent     Int?          @map("bulk_percent") @db.UnsignedTinyInt
+  /// Short bullet points shown next to the buy box
+  features        Json?
+  status          ProductStatus @default(DRAFT)
+  publishedAt     DateTime?     @map("published_at") @db.Timestamp(0)
+  metaTitle       String?       @map("meta_title") @db.VarChar(255)
+  metaDescription String?       @map("meta_description") @db.VarChar(500)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  category    Category        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  productType ProductType?    @relation(fields: [productTypeId], references: [id], onDelete: SetNull)
+  brand       Brand?          @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  options     ProductOption[]
+  images      ProductImage[]
+  attributes  ProductAttribute[]
+  reviews     Review[]
+  orderItems  OrderItem[]
+
+  @@index([categoryId])
+  @@index([productTypeId])
+  @@index([brandId])
+  @@index([status, publishedAt])
+  @@index([isFlash])
+  @@index([soldCount])
+  @@map("products")
+}
+
+model ProductOption {
+  id           BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  productId    BigInt   @map("product_id") @db.UnsignedBigInt
+  label        String   @db.VarChar(100)
+  /// Selling price in toman
+  price        Int      @db.UnsignedInt
+  /// Price before discount, if any
+  comparePrice Int?     @map("compare_price") @db.UnsignedInt
+  sku          String?  @db.VarChar(100)
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  @@index([productId, sortOrder])
+  @@map("product_options")
+}
+
+model ProductImage {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  productId BigInt   @map("product_id") @db.UnsignedBigInt
+  mediaId   BigInt   @map("media_id") @db.UnsignedBigInt
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  media   Media   @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, mediaId])
+  @@index([mediaId])
+  @@map("product_images")
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Review {
+  id         BigInt       @id @default(autoincrement()) @db.UnsignedBigInt
+  productId  BigInt       @map("product_id") @db.UnsignedBigInt
+  authorName String       @map("author_name") @db.VarChar(100)
+  city       String?      @db.VarChar(100)
+  rating     Int          @db.UnsignedTinyInt
+  body       String       @db.Text
+  status     ReviewStatus @default(PENDING)
+  adminReply String?      @map("admin_reply") @db.Text
+  ipAddress  String?      @map("ip_address") @db.VarChar(45)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt  DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, status])
+  @@index([status, createdAt])
+  @@map("reviews")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Content
+// ─────────────────────────────────────────────────────────────
+
+model Testimonial {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  authorName String   @map("author_name") @db.VarChar(100)
+  city       String?  @db.VarChar(100)
+  rating     Int      @default(5) @db.UnsignedTinyInt
+  body       String   @db.Text
+  isActive   Boolean  @default(true) @map("is_active")
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("testimonials")
+}
+
+model FaqCategory {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  slug      String   @unique @db.VarChar(100)
+  title     String   @db.VarChar(150)
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  faqs Faq[]
+
+  @@map("faq_categories")
+}
+
+model Faq {
+  id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  faqCategoryId BigInt   @map("faq_category_id") @db.UnsignedBigInt
+  question      String   @db.VarChar(500)
+  answer        String   @db.Text
+  /// Also listed in the home page FAQ block
+  showOnHome    Boolean  @default(false) @map("show_on_home")
+  isActive      Boolean  @default(true) @map("is_active")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  category FaqCategory @relation(fields: [faqCategoryId], references: [id], onDelete: Cascade)
+
+  @@index([faqCategoryId, sortOrder])
+  @@map("faqs")
+}
+
+/// Static pages edited in the rich editor (terms, privacy, …)
+model Page {
+  id              BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  title           String   @db.VarChar(255)
+  slug            String   @unique @db.VarChar(120)
+  content         String   @db.LongText
+  isActive        Boolean  @default(true) @map("is_active")
+  metaTitle       String?  @map("meta_title") @db.VarChar(255)
+  metaDescription String?  @map("meta_description") @db.VarChar(500)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("pages")
+}
+
+model PostCategory {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  name        String   @db.VarChar(100)
+  slug        String   @unique @db.VarChar(120)
+  description String?  @db.VarChar(255)
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  posts Post[]
+
+  @@map("post_categories")
+}
+
+enum PostStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model Post {
+  id              BigInt     @id @default(autoincrement()) @db.UnsignedBigInt
+  postCategoryId  BigInt?    @map("post_category_id") @db.UnsignedBigInt
+  authorId        BigInt?    @map("author_id") @db.UnsignedBigInt
+  coverId         BigInt?    @map("cover_id") @db.UnsignedBigInt
+  title           String     @db.VarChar(255)
+  slug            String     @unique @db.VarChar(255)
+  excerpt         String?    @db.Text
+  content         String     @db.LongText
+  status          PostStatus @default(DRAFT)
+  publishedAt     DateTime?  @map("published_at") @db.Timestamp(0)
+  metaTitle       String?    @map("meta_title") @db.VarChar(255)
+  metaDescription String?    @map("meta_description") @db.VarChar(500)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  category PostCategory? @relation(fields: [postCategoryId], references: [id], onDelete: SetNull)
+  author   Admin?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  cover    Media?        @relation(fields: [coverId], references: [id], onDelete: SetNull)
+
+  @@index([postCategoryId])
+  @@index([status, publishedAt])
+  @@map("posts")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Checkout
+// ─────────────────────────────────────────────────────────────
+
+enum CouponType {
+  PERCENT
+  FIXED
+  FREE_SHIPPING
+}
+
+model Coupon {
+  id          BigInt     @id @default(autoincrement()) @db.UnsignedBigInt
+  code        String     @unique @db.VarChar(50)
+  label       String     @db.VarChar(255)
+  type        CouponType
+  /// Percent for PERCENT, toman for FIXED, unused for FREE_SHIPPING
+  value       Int        @default(0) @db.UnsignedInt
+  /// Upper limit of a percent discount, in toman
+  maxDiscount Int?       @map("max_discount") @db.UnsignedInt
+  minSubtotal Int        @default(0) @map("min_subtotal") @db.UnsignedInt
+  usageLimit  Int?       @map("usage_limit") @db.UnsignedInt
+  usedCount   Int        @default(0) @map("used_count") @db.UnsignedInt
+  startsAt    DateTime?  @map("starts_at") @db.Timestamp(0)
+  expiresAt   DateTime?  @map("expires_at") @db.Timestamp(0)
+  isActive    Boolean    @default(true) @map("is_active")
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  orders Order[]
+
+  @@map("coupons")
+}
+
+model ShippingMethod {
+  id           BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  code         String   @unique @db.VarChar(50)
+  name         String   @db.VarChar(100)
+  eta          String   @db.VarChar(150)
+  cost         Int      @default(0) @db.UnsignedInt
+  /// Becomes free above the free-shipping threshold
+  freeEligible Boolean  @default(false) @map("free_eligible")
+  /// Only offered for this province, when set
+  province     String?  @db.VarChar(100)
+  isActive     Boolean  @default(true) @map("is_active")
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  orders Order[]
+
+  @@map("shipping_methods")
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  FAILED
+}
+
+model Order {
+  id               BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
+  /// Public order number, e.g. KM-48213576
+  code             String      @unique @db.VarChar(20)
+  /// Unguessable token that lets the buyer's browser open its own order
+  accessToken      String      @unique @map("access_token") @db.Char(64)
+  status           OrderStatus @default(PENDING_PAYMENT)
+  shippingMethodId BigInt?     @map("shipping_method_id") @db.UnsignedBigInt
+  couponId         BigInt?     @map("coupon_id") @db.UnsignedBigInt
+  firstName        String      @map("first_name") @db.VarChar(100)
+  lastName         String      @map("last_name") @db.VarChar(100)
+  mobile           String      @db.VarChar(20)
+  province         String      @db.VarChar(100)
+  city             String      @db.VarChar(100)
+  address          String      @db.VarChar(500)
+  postalCode       String      @map("postal_code") @db.VarChar(10)
+  customerNote     String?     @map("customer_note") @db.VarChar(1000)
+  shippingName     String      @map("shipping_name") @db.VarChar(100)
+  couponCode       String?     @map("coupon_code") @db.VarChar(50)
+  itemsCount       Int         @map("items_count") @db.UnsignedInt
+  listTotal        BigInt      @map("list_total") @db.UnsignedBigInt
+  productSaving    BigInt      @default(0) @map("product_saving") @db.UnsignedBigInt
+  bulkSaving       BigInt      @default(0) @map("bulk_saving") @db.UnsignedBigInt
+  subtotal         BigInt      @db.UnsignedBigInt
+  couponSaving     BigInt      @default(0) @map("coupon_saving") @db.UnsignedBigInt
+  shippingCost     BigInt      @default(0) @map("shipping_cost") @db.UnsignedBigInt
+  total            BigInt      @db.UnsignedBigInt
+  paymentReference String?     @map("payment_reference") @db.VarChar(100)
+  paidAt           DateTime?   @map("paid_at") @db.Timestamp(0)
+  trackingCode     String?     @map("tracking_code") @db.VarChar(100)
+  adminNote        String?     @map("admin_note") @db.Text
+  ipAddress        String?     @map("ip_address") @db.VarChar(45)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt        DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  shippingMethod ShippingMethod?      @relation(fields: [shippingMethodId], references: [id], onDelete: SetNull)
+  coupon         Coupon?              @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  items          OrderItem[]
+  history        OrderStatusHistory[]
+
+  @@index([status, createdAt])
+  @@index([mobile])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id              BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId         BigInt   @map("order_id") @db.UnsignedBigInt
+  productId       BigInt?  @map("product_id") @db.UnsignedBigInt
+  productOptionId BigInt?  @map("product_option_id") @db.UnsignedBigInt
+  /// Snapshot at the time of purchase
+  productName     String   @map("product_name") @db.VarChar(255)
+  productSlug     String   @map("product_slug") @db.VarChar(255)
+  optionLabel     String   @map("option_label") @db.VarChar(100)
+  imagePath       String?  @map("image_path") @db.VarChar(512)
+  unitPrice       Int      @map("unit_price") @db.UnsignedInt
+  quantity        Int      @db.UnsignedInt
+  bulkApplied     Boolean  @default(false) @map("bulk_applied")
+  total           BigInt   @db.UnsignedBigInt
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  order   Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  option  ProductOption? @relation(fields: [productOptionId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model OrderStatusHistory {
+  id        BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId   BigInt      @map("order_id") @db.UnsignedBigInt
+  adminId   BigInt?     @map("admin_id") @db.UnsignedBigInt
+  status    OrderStatus
+  note      String?     @db.VarChar(1000)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  order Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  admin Admin? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("order_status_histories")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Inbox
+// ─────────────────────────────────────────────────────────────
+
+enum InquiryType {
+  CONTACT
+  WHOLESALE
+}
+
+model Inquiry {
+  id        BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
+  type      InquiryType
+  name      String      @db.VarChar(100)
+  mobile    String      @db.VarChar(20)
+  subject   String?     @db.VarChar(150)
+  message   String      @db.Text
+  readAt    DateTime?   @map("read_at") @db.Timestamp(0)
+  archived  Boolean     @default(false)
+  ipAddress String?     @map("ip_address") @db.VarChar(45)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@index([type, createdAt])
+  @@index([readAt])
+  @@map("inquiries")
+}
+
+model NewsletterSubscriber {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  mobile    String   @unique @db.VarChar(20)
+  isActive  Boolean  @default(true) @map("is_active")
+  ipAddress String?  @map("ip_address") @db.VarChar(45)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@index([createdAt])
+  @@map("newsletter_subscribers")
+}

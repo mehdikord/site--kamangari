@@ -6,7 +6,6 @@ import { motion, useScroll, useTransform } from "motion/react";
 import { cn } from "cn";
 import { Stars } from "@/components/product/rating";
 import { SectionHead } from "@/components/shared/section-head";
-import { testimonials } from "@/data/content";
 import type { Review } from "@/data/types";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 
@@ -27,18 +26,20 @@ function Quote({ review }: { review: Review }) {
   );
 }
 
-export function Testimonials() {
+export function Testimonials({ testimonials }: { testimonials: Review[] }) {
   const section = useRef<HTMLElement>(null);
   const reduced = useReducedMotion();
   const { scrollYProgress } = useScroll({ target: section, offset: ["start end", "end start"] });
   const forward = useTransform(scrollYProgress, [0, 1], ["0%", "14%"]);
   const back = useTransform(scrollYProgress, [0, 1], ["14%", "0%"]);
-  const rows = [testimonials.slice(0, 6), testimonials.slice(6)];
+  const half = Math.ceil(testimonials.length / 2);
+  const rows = testimonials.length > 5 ? [testimonials.slice(0, half), testimonials.slice(half)] : [testimonials];
+  if (!testimonials.length) return null;
 
   return (
     <section ref={section} className="mt-9 overflow-x-clip bg-mist py-8 lg:mt-12 lg:py-10">
       <div className="shell">
-        <SectionHead icon={MessageSquareQuote} title="نظرات مشتریان" description="نظرات این بخش نمونه هستند و پیش از انتشار جایگزین خواهند شد." className="[&>div>span]:bg-white" />
+        <SectionHead icon={MessageSquareQuote} title="نظرات مشتریان" className="[&>div>span]:bg-white" />
       </div>
       <div className={cn("space-y-2.5", reduced && "overflow-x-auto")}>
         {rows.map((row, r) => (

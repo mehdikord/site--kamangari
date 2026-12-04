@@ -35,6 +35,18 @@ export const normalizeSearch = (value: string) =>
     .replace(/[‌\s-]+/g, " ")
     .trim();
 
-export function faDate(timestamp: number) {
-  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tehran" }).format(timestamp);
-}
+// Dates are stored as UTC timestamps and always shown in the Jalali calendar, in Iran time, so the
+// server and the browser render the same text whatever their own time zone is.
+const jalaliDateTime = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Tehran" });
+const jalaliDay = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Tehran" });
+const jalaliNumeric = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Tehran" });
+
+type DateInput = number | string | Date;
+const toTime = (value: DateInput) => (value instanceof Date ? value.getTime() : typeof value === "string" ? Date.parse(value) : value);
+
+/** "۱۳ آذر ۱۴۰۵، ۱۵:۳۹" */
+export const faDate = (value: DateInput) => jalaliDateTime.format(toTime(value));
+/** "۱۳ آذر ۱۴۰۵" */
+export const faDay = (value: DateInput) => jalaliDay.format(toTime(value));
+/** "۱۴۰۵/۰۹/۱۳" */
+export const faDateNumeric = (value: DateInput) => jalaliNumeric.format(toTime(value));

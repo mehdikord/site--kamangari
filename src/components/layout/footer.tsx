@@ -3,9 +3,8 @@ import { BadgeCheck, ChevronLeft, Clock, Headset, Mail, MapPin, Phone, ShieldChe
 import { CategoryIcon } from "@/components/brand/category-icon";
 import { Mark } from "@/components/brand/logo";
 import { MessengerIcon } from "@/components/brand/messenger-icon";
-import { site } from "@/config/site";
-import { categories } from "@/data/categories";
 import { shopHref } from "@/lib/shop-query";
+import type { ShellData } from "@/server/queries/storefront";
 import { BackToTop, NewsletterForm } from "./footer-parts";
 
 const MESSENGER_COLORS: Record<string, string> = {
@@ -30,17 +29,22 @@ const COMPANY_LINKS: [string, string][] = [
   ["/about", "درباره‌ی ما"],
   ["/contact", "تماس با ما"],
   ["/wholesale", "فروش عمده"],
+  ["/blog", "وبلاگ"],
   ["/terms", "قوانین و مقررات"],
   ["/terms#privacy", "حریم خصوصی"],
   ["/credits", "منابع تصاویر"],
 ];
 
-const CONTACTS: { icon: LucideIcon; label: string; value: string; href?: string; ltr?: boolean }[] = [
-  { icon: Phone, label: "تلفن فروشگاه", value: site.phone.label, href: site.phone.href, ltr: true },
-  { icon: Smartphone, label: "پشتیبانی ۲۴ ساعته", value: site.mobile.label, href: site.mobile.href, ltr: true },
-  { icon: Mail, label: "پست الکترونیک", value: site.email, href: `mailto:${site.email}`, ltr: true },
-  { icon: Clock, label: "ساعات مراجعه‌ی حضوری", value: site.hours },
-];
+type Contact = { icon: LucideIcon; label: string; value: string; href?: string; ltr?: boolean };
+
+function contactsOf(site: ShellData["site"]) {
+  const list: Contact[] = [];
+  if (site.phone.label) list.push({ icon: Phone, label: "تلفن فروشگاه", value: site.phone.label, href: site.phone.href || undefined, ltr: true });
+  if (site.mobile.label) list.push({ icon: Smartphone, label: "پشتیبانی", value: site.mobile.label, href: site.mobile.href || undefined, ltr: true });
+  if (site.email) list.push({ icon: Mail, label: "پست الکترونیک", value: site.email, href: `mailto:${site.email}`, ltr: true });
+  if (site.hours) list.push({ icon: Clock, label: "ساعات مراجعه‌ی حضوری", value: site.hours });
+  return list;
+}
 
 function LinkColumn({ title, links }: { title: string; links: [string, string][] }) {
   return (
@@ -63,7 +67,9 @@ function LinkColumn({ title, links }: { title: string; links: [string, string][]
   );
 }
 
-export function Footer() {
+export function Footer({ data }: { data: ShellData }) {
+  const { site, categories } = data;
+  const contacts = contactsOf(site);
   return (
     <footer className="no-print mt-20 text-[0.8125rem]">
       <div className="shell relative z-10 -mb-16">
@@ -84,8 +90,8 @@ export function Footer() {
                 <Headset className="size-6" aria-hidden="true" />
               </span>
               <div>
-                <p className="text-xs text-muted-foreground">پشتیبانی در تمام ساعات شبانه‌روز</p>
-                <a href={site.phone.href} dir="ltr" className="heading block text-lg text-carbon hover:text-brand">{site.phone.label}</a>
+                <p className="text-xs text-muted-foreground">پشتیبانی و مشاوره‌ی خرید</p>
+                <a href={site.phone.href || undefined} dir="ltr" className="heading block text-lg text-carbon hover:text-brand">{site.phone.label}</a>
               </div>
             </div>
             <ul className="flex flex-wrap gap-1.5">
@@ -113,7 +119,7 @@ export function Footer() {
             </Link>
             <p className="mt-4 max-w-sm leading-7 text-white/70">{site.intro}</p>
             <ul className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-              {CONTACTS.map(({ icon: Icon, label, value, href, ltr }) => {
+              {contacts.map(({ icon: Icon, label, value, href, ltr }) => {
                 const body = (
                   <>
                     <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/8 text-flare">
@@ -132,12 +138,14 @@ export function Footer() {
                 );
               })}
             </ul>
-            <p className="mt-3 flex items-start gap-2.5 p-1 text-white/70">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/8 text-flare">
-                <MapPin className="size-4" aria-hidden="true" />
-              </span>
-              <span className="pt-2">{site.address}</span>
-            </p>
+            {site.address && (
+              <p className="mt-3 flex items-start gap-2.5 p-1 text-white/70">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/8 text-flare">
+                  <MapPin className="size-4" aria-hidden="true" />
+                </span>
+                <span className="pt-2">{site.address}</span>
+              </p>
+            )}
           </div>
 
           <nav aria-label="دسته‌بندی‌ها">
@@ -150,7 +158,7 @@ export function Footer() {
                 <li key={c.slug}>
                   <Link href={shopHref({ cat: [c.slug] })} className="group flex items-center gap-2.5 py-1 text-white/70 transition-colors hover:text-white">
                     <span className="grid size-7 place-items-center rounded-lg transition-transform group-hover:scale-110" style={{ background: c.tint, color: c.ink }}>
-                      <CategoryIcon slug={c.slug} className="size-3.5" />
+                      <CategoryIcon icon={c.icon} className="size-3.5" />
                     </span>
                     {c.name}
                   </Link>
@@ -160,7 +168,7 @@ export function Footer() {
           </nav>
           <LinkColumn title="خدمات مشتریان" links={SERVICE_LINKS} />
           <div>
-            <LinkColumn title="کمانگری" links={COMPANY_LINKS} />
+            <LinkColumn title={site.shortName} links={COMPANY_LINKS} />
             <ul className="mt-5 grid grid-cols-2 gap-2" aria-label="مجوزها">
               {[
                 [ShieldCheck, "محل نماد اعتماد"],
@@ -182,7 +190,6 @@ export function Footer() {
           <div className="shell flex flex-col items-center justify-between gap-3 py-5 text-center text-xs text-white/55 sm:flex-row sm:text-start">
             <p>
               © تمامی حقوق برای {site.name} محفوظ است.
-              <span className="block text-[0.7rem] text-white/40">نسخه‌ی نمایشی؛ قیمت‌ها، موجودی و اطلاعات تماس نمونه هستند.</span>
             </p>
             <BackToTop />
           </div>

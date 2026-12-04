@@ -40,7 +40,7 @@ const BANNERS: Banner[] = [
   {
     title: "زغال",
     text: "نارگیل، لیمو و فشرده",
-    icon: "lighter",
+    icon: "flame",
     href: shopHref({ cat: ["hookah-accessories"], type: ["زغال"] }),
     image: "/images/catalog/coal-coco-0.webp",
     tone: "bg-brand text-white h-44",
@@ -51,7 +51,7 @@ const BANNERS: Banner[] = [
   {
     title: "فندک",
     text: "بنزینی و گازی",
-    icon: "lighter",
+    icon: "flame",
     href: shopHref({ cat: ["lighter"] }),
     image: "/images/catalog/zippo-chrome-0.webp",
     tone: "bg-[#e8f0ff] h-44",
@@ -72,7 +72,7 @@ function BannerTile({ banner, progress }: { banner: Banner; progress: MotionValu
       <span className="relative flex items-start justify-between gap-2">
         <span className="flex items-start gap-2.5">
           <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", banner.chip)}>
-            <CategoryIcon slug={banner.icon} className="size-4.5" />
+            <CategoryIcon icon={banner.icon} className="size-4.5" />
           </span>
           <span>
             <span className="heading block text-base lg:text-xl">{banner.title}</span>

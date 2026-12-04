@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,16 +12,21 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { provinces } from "@/data/content";
+import { toast } from "sonner";
+import { useStorefront } from "@/components/storefront-context";
+import { refreshProducts } from "@/lib/catalog-client";
 import { digitsOnly, fa, faText, normalizeMobile, toman } from "@/lib/format";
-import { getTotals, SHIPPING } from "@/lib/pricing";
-import { useCart, useReady, useShop, type Customer } from "@/lib/store";
+import { orderHref } from "@/lib/order-view";
+import { getTotals, shippingAvailable } from "@/lib/pricing";
+import { PROVINCES } from "@/lib/provinces";
+import { useCart, useShop, type Customer } from "@/lib/store";
+import { placeOrder } from "@/server/storefront-actions";
 import { CouponField } from "./coupon-field";
 import { SummaryRows } from "./summary";
 
 const EMPTY: Customer = { firstName: "", lastName: "", mobile: "", province: "", city: "", address: "", postalCode: "", note: "" };
 
-type Errors = Partial<Record<keyof Customer | "shipping" | "consent", string>>;
+type Errors = Partial<Record<keyof Customer | "shipping" | "consent" | "coupon" | "_", string>>;
 
 function Field({ id, label, error, className, children }: { id: string; label: string; error?: string; className?: string; children: React.ReactNode }) {
   return (
@@ -35,23 +40,35 @@ function Field({ id, label, error, className, children }: { id: string; label: s
 
 function CheckoutForm() {
   const router = useRouter();
+  const { shipping: methods, freeShippingFrom } = useStorefront();
   const { lines } = useCart();
   const user = useShop((s) => s.user);
   const saved = useShop((s) => s.customer);
   const coupon = useShop((s) => s.coupon);
-  const placeOrder = useShop((s) => s.placeOrder);
+  const setCoupon = useShop((s) => s.setCoupon);
+  const rememberOrder = useShop((s) => s.rememberOrder);
+  const [pending, start] = useTransition();
+
+  // fetch current stock and prices once, so the order is checked against fresh numbers
+  const lineIds = useMemo(() => [...new Set(lines.map((l) => l.id))].join(","), [lines]);
+  useEffect(() => {
+    if (lineIds) refreshProducts(lineIds.split(",").map(Number));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [form, setForm] = useState<Customer>(() => {
     const initial = { ...EMPTY, ...saved, note: "" };
     return { ...initial, mobile: faText(initial.mobile || user?.mobile || ""), postalCode: faText(initial.postalCode) };
   });
-  const [chosen, setChosen] = useState("post");
+  const [chosen, setChosen] = useState(methods[0]?.code ?? "");
   const [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
 
-  const method = SHIPPING.find((m) => m.id === chosen && (!m.tehranOnly || form.province === "تهران")) ?? SHIPPING[0];
-  const totals = getTotals(lines, coupon, method);
+  const available = methods.filter((m) => shippingAvailable(m, form.province));
+  const method = available.find((m) => m.code === chosen) ?? available[0];
+  const totals = getTotals(lines, coupon, method, freeShippingFrom);
+  const busy = submitting || pending;
 
   if (!lines.length && !submitting) return <EmptyState title="کالایی برای پرداخت وجود ندارد" text="لطفاً ابتدا کالاهای موردنظر را به سبد خرید اضافه کنید." />;
 
@@ -79,40 +96,46 @@ function CheckoutForm() {
     if (form.city.trim().length < 2) found.city = "شهر را وارد کنید.";
     if (form.address.trim().length < 10) found.address = "لطفاً نشانی را همراه با خیابان و پلاک وارد کنید.";
     if (postalCode.length !== 10) found.postalCode = "کد پستی باید ۱۰ رقم باشد.";
+    if (!method) found.shipping = "روش ارسالی برای این نشانی در دسترس نیست.";
     if (!consent) found.consent = "تأیید سن و پذیرش قوانین الزامی است.";
     setErrors(found);
     const first = Object.keys(found)[0];
-    if (first || !mobile) {
+    if (first || !mobile || !method) {
       const field = document.getElementById(first);
       field?.focus({ preventScroll: true });
       field?.scrollIntoView({ block: "center" });
       return;
     }
 
-    setSubmitting(true);
-    const now = Date.now();
-    const id = `KM-${String(now).slice(-8)}`;
-    const { coupon: applied, ...amounts } = totals;
-    placeOrder({
-      id,
-      createdAt: now,
-      status: "pending",
-      customer: { ...form, mobile, postalCode },
-      shippingName: method.name,
-      items: lines.map((line) => ({
-        id: line.id,
-        option: line.option,
-        qty: line.qty,
-        slug: line.product.slug,
-        name: line.product.name,
-        image: line.product.images[0],
-        optionLabel: line.product.options.length > 1 ? line.selected.label : "",
-        unit: line.selected.price,
-        total: line.total,
-      })),
-      totals: { ...amounts, couponCode: applied?.code ?? null },
+    const customer = { ...form, mobile, postalCode };
+    start(async () => {
+      const result = await placeOrder({
+        ...customer,
+        // checked against the province list on the server
+        province: customer.province as (typeof PROVINCES)[number],
+        note: form.note,
+        shipping: method.code,
+        coupon: totals.coupon?.code ?? null,
+        consent: true,
+        lines: lines.map(({ id, option, qty }) => ({ id, option, qty })),
+      });
+      if (!result.ok) {
+        const fields = result.fieldErrors ?? {};
+        if (fields.lines) {
+          // prices or stock changed: reload them so the cart shows the truth
+          refreshProducts(lines.map((l) => l.id));
+        }
+        if (fields.coupon) setCoupon(null);
+        const known = Object.fromEntries(Object.entries(fields).filter(([key]) => key in EMPTY || key === "shipping" || key === "consent"));
+        setErrors(known);
+        toast.error(result.error);
+        return;
+      }
+      setSubmitting(true);
+      const order = result.data;
+      rememberOrder({ code: order.code, key: order.key, createdAt: order.createdAt, total: order.total, images: lines.slice(0, 6).map((l) => l.product.images[0]) }, customer);
+      router.push(orderHref("/invoice", order));
     });
-    router.push(`/invoice?id=${id}`);
   }
 
   return (
@@ -141,7 +164,7 @@ function CheckoutForm() {
             <Field id="province" label="استان" error={errors.province}>
               <select {...bind("province")} autoComplete="address-level1" className="h-11 w-full rounded-lg border border-input bg-white px-3 text-base aria-invalid:border-danger sm:text-sm">
                 <option value="">انتخاب استان</option>
-                {provinces.map((province) => (
+                {PROVINCES.map((province) => (
                   <option key={province}>{province}</option>
                 ))}
               </select>
@@ -159,22 +182,23 @@ function CheckoutForm() {
 
         <section>
           <h2 id="shipping-title" className="heading mb-3 text-sm lg:text-base">روش ارسال</h2>
-          <RadioGroup value={method.id} onValueChange={setChosen} aria-labelledby="shipping-title" className="grid gap-2.5">
-            {SHIPPING.map((option) => {
-              const disabled = !!option.tehranOnly && form.province !== "تهران";
-              const cost = getTotals(lines, coupon, option).shipping;
+          <RadioGroup value={method?.code ?? ""} onValueChange={setChosen} aria-labelledby="shipping-title" className="grid gap-2.5">
+            {methods.map((option) => {
+              const disabled = !shippingAvailable(option, form.province);
+              const cost = getTotals(lines, coupon, option, freeShippingFrom).shipping;
               return (
-                <label key={option.id} className={cn("flex items-center gap-3 rounded-xl border p-3 text-xs has-data-checked:border-carbon has-data-checked:bg-mist", disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer")}>
-                  <RadioGroupItem value={option.id} disabled={disabled} />
+                <label key={option.code} className={cn("flex items-center gap-3 rounded-xl border p-3 text-xs has-data-checked:border-carbon has-data-checked:bg-mist", disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer")}>
+                  <RadioGroupItem value={option.code} disabled={disabled} />
                   <span className="flex-1">
                     <span className="block font-bold">{option.name}</span>
-                    <span className="block text-xs text-muted-foreground">{disabled ? "فقط برای استان تهران" : option.eta}</span>
+                    <span className="block text-xs text-muted-foreground">{disabled ? `فقط برای استان ${option.province}` : option.eta}</span>
                   </span>
-                  <span className="font-semibold">{cost ? toman(cost) : option.id === "freight" ? "پس‌کرایه" : "رایگان"}</span>
+                  <span className="font-semibold">{cost ? toman(cost) : option.cost === 0 && !option.freeEligible ? "پس‌کرایه" : "رایگان"}</span>
                 </label>
               );
             })}
           </RadioGroup>
+          {errors.shipping && <p role="alert" className="mt-1 text-xs text-danger">{errors.shipping}</p>}
         </section>
 
         <div>
@@ -219,9 +243,9 @@ function CheckoutForm() {
         </ul>
         <div className="space-y-5">
           <CouponField />
-          <SummaryRows totals={totals} shippingLabel={method.name} />
-          <Button type="submit" size="lg" variant="brand" disabled={submitting} className="w-full">
-            {submitting ? "در حال صدور فاکتور" : "صدور فاکتور"}
+          <SummaryRows totals={totals} shippingLabel={method?.name} />
+          <Button type="submit" size="lg" variant="brand" disabled={busy} className="w-full">
+            {busy ? "در حال صدور فاکتور…" : "صدور فاکتور"}
           </Button>
         </div>
       </aside>
@@ -230,6 +254,9 @@ function CheckoutForm() {
 }
 
 export function CheckoutView() {
-  // mount the form only once saved values are known, so they become its initial state
-  return useReady() ? <CheckoutForm /> : <Loading />;
+  // mount the form only once saved values and cart products are known, so they become its initial state
+  const { ready } = useCart();
+  const [shown, setShown] = useState(false);
+  if (ready && !shown) setShown(true);
+  return shown || ready ? <CheckoutForm /> : <Loading />;
 }

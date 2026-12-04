@@ -8,7 +8,9 @@ import { cn } from "cn";
 import { Countdown } from "@/components/shared/countdown";
 import { Quantity } from "@/components/shared/quantity";
 import { Button } from "@/components/ui/button";
-import type { Product } from "@/data/types";
+import type { ProductCard as Product } from "@/data/types";
+import { primeProducts } from "@/lib/catalog-client";
+import { bulkTotal } from "@/lib/pricing";
 import { fa, toman } from "@/lib/format";
 import { useReady, useShop } from "@/lib/store";
 import { Price } from "./price";
@@ -29,9 +31,10 @@ function usePurchase() {
   const value = useContext(PurchaseContext);
   if (!value) throw new Error("BuyBox must be inside PurchaseProvider");
   const option = value.product.options.find((o) => o.id === value.optionId) ?? value.product.options[0];
-  const bulk = value.qty >= value.product.bulk.min;
-  const total = option.price * value.qty * (bulk ? 1 - value.product.bulk.percent / 100 : 1);
-  return { ...value, option, bulk, total: Math.round(total / 1000) * 1000 };
+  const rule = value.product.bulk;
+  const bulk = !!rule && value.qty >= rule.min;
+  const total = bulk ? bulkTotal(option.price, value.qty, rule.percent) : option.price * value.qty;
+  return { ...value, option, rule, bulk, total };
 }
 
 /** Shares the chosen option and quantity between the buy box and the mobile bar. */
@@ -41,6 +44,9 @@ export function PurchaseProvider({ product, children }: { product: Product; chil
   const ready = useReady();
   const view = useShop((s) => s.view);
   useEffect(() => {
+    primeProducts([product]);
+  }, [product]);
+  useEffect(() => {
     if (ready) view(product.id);
   }, [ready, view, product.id]);
   const value = useMemo(() => ({ product, optionId, setOptionId, qty, setQty }), [product, optionId, qty]);
@@ -48,7 +54,7 @@ export function PurchaseProvider({ product, children }: { product: Product; chil
 }
 
 export function BuyBox() {
-  const { product, option, setOptionId, qty, setQty, bulk, total } = usePurchase();
+  const { product, option, setOptionId, qty, setQty, rule, bulk, total } = usePurchase();
   const router = useRouter();
   const addToCart = useAddToCart();
   const add = useShop((s) => s.add);
@@ -96,9 +102,9 @@ export function BuyBox() {
         {!soldOut && <Quantity value={qty} max={product.stock} onChange={setQty} label={product.name} />}
       </div>
 
-      {!soldOut && (
+      {!soldOut && rule && (
         <div className={cn("mt-4 rounded-lg px-3 py-2 text-xs", bulk ? "bg-success text-white" : "bg-muted")} aria-live="polite">
-          {bulk ? `تخفیف عمده‌ی ${fa(product.bulk.percent)}٪ اعمال شد.` : `از ${fa(product.bulk.min)} عدد، ${fa(product.bulk.percent)}٪ تخفیف عمده اعمال می‌شود.`}
+          {bulk ? `تخفیف عمده‌ی ${fa(rule.percent)}٪ اعمال شد.` : `از ${fa(rule.min)} عدد، ${fa(rule.percent)}٪ تخفیف عمده اعمال می‌شود.`}
           {qty > 1 && <strong className="block">جمع: {toman(total)}</strong>}
         </div>
       )}
@@ -118,7 +124,8 @@ export function BuyBox() {
             size="lg"
             variant="outline"
             onClick={() => {
-              add(product.id, option.id, qty);
+              primeProducts([product]);
+              add(product, option.id, qty);
               router.push("/checkout");
             }}
           >

@@ -10,10 +10,8 @@ import { cn } from "cn";
 import { CategoryIcon } from "@/components/brand/category-icon";
 import { Logo } from "@/components/brand/logo";
 import { Price } from "@/components/product/price";
-import { categories } from "@/data/categories";
-import { products } from "@/data/catalog";
+import { useStorefront } from "@/components/storefront-context";
 import { fa, faText, toman } from "@/lib/format";
-import { byPopular } from "@/lib/product";
 import { shopHref } from "@/lib/shop-query";
 import { useCart, useReady, useShop } from "@/lib/store";
 import { CartSheet } from "./cart-sheet";
@@ -22,7 +20,6 @@ import { SearchDialog } from "./search-dialog";
 import { TopBar } from "./top-bar";
 
 const SEARCH_HINTS = ["قلیان استیل", "زغال نارگیل", "فندک زیپو", "شلنگ سیلیکونی", "سری سرامیکی"];
-const topSeller = Object.fromEntries(categories.map((c) => [c.slug, [...products].filter((p) => p.category === c.slug && p.stock > 0).sort(byPopular)[0]]));
 
 function Count({ value, className }: { value: number; className?: string }) {
   if (!value) return null;
@@ -62,10 +59,12 @@ function SearchTrigger({ onOpen }: { onOpen: () => void }) {
 }
 
 function CategoryMenu() {
+  const { categories, featured: topSeller } = useStorefront();
   const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState(0);
   const close = () => setOpen(false);
-  const category = categories[current];
+  const category = categories[Math.min(current, categories.length - 1)];
+  if (!category) return null;
   const featured = topSeller[category.slug];
 
   return (
@@ -109,7 +108,7 @@ function CategoryMenu() {
                     className={cn("flex h-11 items-center gap-2.5 rounded-xl px-2 transition-colors", i === current ? "bg-white font-semibold shadow-sm" : "hover:bg-white/60")}
                   >
                     <span className="grid size-8 place-items-center rounded-lg" style={{ background: item.tint, color: item.ink }}>
-                      <CategoryIcon slug={item.slug} className="size-4" />
+                      <CategoryIcon icon={item.icon} className="size-4" />
                     </span>
                     <span className="flex-1">{item.name}</span>
                     <ChevronLeft className={cn("size-3.5 transition-opacity", i === current ? "opacity-70" : "opacity-0")} />
@@ -138,7 +137,7 @@ function CategoryMenu() {
             {featured && (
               <Link href={`/product/${featured.slug}`} onClick={close} className="group m-2 flex flex-col rounded-2xl p-3" style={{ background: category.tint }}>
                 <span className="w-fit rounded-full bg-white px-2 py-0.5 text-[0.65rem] font-semibold" style={{ color: category.ink }}>پرفروش‌ترین</span>
-                <span className="relative my-1 block flex-1">
+                <span className="relative my-1 block min-h-28 flex-1">
                   <Image src={featured.images[0]} alt="" fill sizes="13rem" className="object-contain transition-transform duration-300 group-hover:scale-105" />
                 </span>
                 <span className="line-clamp-2 text-xs font-semibold">{featured.name}</span>
@@ -153,6 +152,7 @@ function CategoryMenu() {
 }
 
 export function Header() {
+  const { categories } = useStorefront();
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
   const [cart, setCart] = useState(false);
@@ -240,7 +240,7 @@ export function Header() {
             {categories.map((c, i) => (
               <Link key={c.slug} href={shopHref({ cat: [c.slug] })} className={cn("group flex h-9 items-center gap-2 rounded-xl px-2 whitespace-nowrap transition-colors hover:bg-mist", i > 3 && "max-xl:hidden")}>
                 <span className="grid size-7 place-items-center rounded-lg transition-transform group-hover:scale-110" style={{ background: c.tint, color: c.ink }}>
-                  <CategoryIcon slug={c.slug} className="size-3.5" />
+                  <CategoryIcon icon={c.icon} className="size-3.5" />
                 </span>
                 {c.name}
               </Link>

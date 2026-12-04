@@ -3,28 +3,24 @@
 import Link from "next/link";
 import { CreditCard, Printer } from "lucide-react";
 import { Mark } from "@/components/brand/logo";
-import { EmptyState } from "@/components/shared/empty-state";
-import { Loading } from "@/components/shared/loading";
+import { useSite } from "@/components/storefront-context";
 import { Button } from "@/components/ui/button";
-import { site } from "@/config/site";
 import { fa, faDate, faText, toman } from "@/lib/format";
+import { BUYER_STATUS, orderHref, type OrderView } from "@/lib/order-view";
 import { SummaryRows } from "./summary";
-import { useOrder } from "./use-order";
 
-export function InvoiceView() {
-  const { ready, order } = useOrder();
-  if (!ready) return <Loading />;
-  if (!order) return <EmptyState title="فاکتوری یافت نشد" text="فاکتورهای نمایشی تنها در مرورگر ثبت‌کننده‌ی سفارش قابل مشاهده هستند." href="/cart" action="مشاهده‌ی سبد خرید" />;
-
+export function InvoiceView({ order }: { order: OrderView }) {
+  const site = useSite();
   const { customer, totals } = order;
-  const paid = order.status === "paid";
+  const payable = order.status === "PENDING_PAYMENT" || order.status === "FAILED";
+  const settled = !payable && order.status !== "CANCELLED";
   const details = [
     ["تاریخ", faDate(order.createdAt)],
     ["خریدار", `${customer.firstName} ${customer.lastName}`],
     ["موبایل", faText(customer.mobile)],
     ["کد پستی", faText(customer.postalCode)],
     ["روش ارسال", order.shippingName],
-    ...(totals.couponCode ? [["کد تخفیف", totals.couponCode]] : []),
+    ...(order.couponCode ? [["کد تخفیف", order.couponCode]] : []),
   ];
 
   return (
@@ -35,12 +31,12 @@ export function InvoiceView() {
             <Mark className="size-10" />
             <div>
               <h2 className="heading text-base">فاکتور {site.name}</h2>
-              <p className="text-xs text-muted-foreground">نمونه‌ی نمایشی، فاقد اعتبار مالی</p>
+              <p className="text-xs text-muted-foreground">صورت‌حساب فروش</p>
             </div>
           </div>
           <p className="text-xs">
-            <span className="block" dir="ltr">{order.id}</span>
-            <span className={paid ? "font-bold text-success" : "text-muted-foreground"}>{paid ? "پرداخت‌شده" : order.status === "failed" ? "پرداخت ناموفق" : "در انتظار پرداخت"}</span>
+            <span className="block" dir="ltr">{order.code}</span>
+            <span className={settled ? "font-bold text-success" : order.status === "PENDING_PAYMENT" ? "text-muted-foreground" : "font-bold text-danger"}>{BUYER_STATUS[order.status]}</span>
           </p>
         </header>
 
@@ -74,13 +70,13 @@ export function InvoiceView() {
           </thead>
           <tbody>
             {order.items.map((item) => (
-              <tr key={`${item.id}:${item.option}`} className="border-b">
+              <tr key={item.key} className="border-b">
                 <td className="p-3">
                   <span className="font-semibold">{item.name}</span>
                   {item.optionLabel && <span className="block text-muted-foreground">{item.optionLabel}</span>}
                 </td>
                 <td className="p-3 text-center">{fa(item.qty)}</td>
-                <td className="hidden p-3 whitespace-nowrap sm:table-cell">{fa(item.unit)}</td>
+                <td className="hidden p-3 whitespace-nowrap sm:table-cell">{fa(item.unit)}{item.bulkApplied && <span className="block text-[0.65rem] text-success">با تخفیف عمده</span>}</td>
                 <td className="p-3 font-semibold whitespace-nowrap">{fa(item.total)}</td>
               </tr>
             ))}
@@ -90,24 +86,27 @@ export function InvoiceView() {
         <div className="ms-auto max-w-sm p-4 sm:p-5">
           <SummaryRows totals={totals} shippingLabel={order.shippingName} />
         </div>
-        <p className="border-t p-4 text-center text-xs text-muted-foreground">{site.healthWarning}</p>
+        {site.healthWarning && <p className="border-t p-4 text-center text-xs text-muted-foreground">{site.healthWarning}</p>}
       </article>
 
       <aside aria-label="جزییات پرداخت" className="no-print self-start rounded-2xl border p-4 lg:sticky lg:top-[calc(var(--header-h)+1rem)]">
         <h2 className="heading text-sm">جزییات پرداخت</h2>
         <dl className="my-3 space-y-2 text-xs">
           <div className="flex justify-between"><dt>روش</dt><dd className="font-semibold">پرداخت آنلاین</dd></div>
-          <div className="flex justify-between"><dt>درگاه</dt><dd className="font-semibold">درگاه آزمایشی</dd></div>
+          <div className="flex justify-between"><dt>وضعیت</dt><dd className="font-semibold">{BUYER_STATUS[order.status]}</dd></div>
           {order.reference && <div className="flex justify-between"><dt>کد پیگیری</dt><dd dir="ltr">{faText(order.reference)}</dd></div>}
         </dl>
         <p className="text-lg font-bold">{toman(totals.total)}</p>
-        {paid ? (
-          <Button asChild size="lg" className="mt-5 w-full">
-            <Link href={`/track?code=${order.id}`}>پیگیری سفارش</Link>
+        {order.trackingCode && (
+          <p className="mt-2 text-xs">کد رهگیری مرسوله: <span dir="ltr" className="font-bold">{faText(order.trackingCode)}</span></p>
+        )}
+        {payable ? (
+          <Button asChild size="lg" variant="brand" className="mt-5 w-full">
+            <Link href={orderHref("/payment", order)}><CreditCard />پرداخت آنلاین</Link>
           </Button>
         ) : (
-          <Button asChild size="lg" variant="brand" className="mt-5 w-full">
-            <Link href={`/payment?id=${order.id}`}><CreditCard />پرداخت آنلاین</Link>
+          <Button asChild size="lg" className="mt-5 w-full">
+            <Link href={`/track?code=${order.code}`}>پیگیری سفارش</Link>
           </Button>
         )}
         <Button variant="outline" className="mt-2.5 w-full" onClick={() => window.print()}>

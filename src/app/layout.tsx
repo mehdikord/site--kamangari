@@ -1,19 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { AgeGate } from "@/components/layout/age-gate";
-import { ageScript } from "@/components/layout/age-script";
-import { Footer } from "@/components/layout/footer";
-import { Header } from "@/components/layout/header";
-import { Providers } from "@/components/providers";
-import { demo, site } from "@/config/site";
+import { env } from "@/server/env";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: { default: `${site.name} | ${site.slogan}`, template: `%s | ${site.name}` },
-  description: site.intro,
-  applicationName: site.name,
-  other: { rating: "adult" },
-  robots: demo.noIndex ? { index: false, follow: false } : undefined,
-};
+export function generateMetadata(): Metadata {
+  // absolute URLs for canonical links and social images
+  return { metadataBase: new URL(env().APP_URL) };
+}
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -22,23 +14,11 @@ export const viewport: Viewport = {
   themeColor: "#ffffff",
 };
 
+/** Shared document shell. The storefront and the admin panel each add their own chrome. */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: ageScript }} />
-      </head>
-      <body>
-        <Providers>
-          <div id="app">
-            <a href="#main" className="sr-only z-50 bg-brand p-3 focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:text-white">رفتن به محتوای اصلی</a>
-            <Header />
-            <main id="main" className="min-h-[70svh]">{children}</main>
-            <Footer />
-          </div>
-          <AgeGate />
-        </Providers>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

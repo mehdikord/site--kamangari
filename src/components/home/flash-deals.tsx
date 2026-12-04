@@ -3,7 +3,7 @@ import { Zap } from "lucide-react";
 import { ProductRail } from "@/components/product/product-rail";
 import { Countdown } from "@/components/shared/countdown";
 import { Button } from "@/components/ui/button";
-import type { Product } from "@/data/types";
+import type { ProductCard as Product } from "@/data/types";
 import { shopHref } from "@/lib/shop-query";
 
 export function FlashDeals({ products }: { products: Product[] }) {

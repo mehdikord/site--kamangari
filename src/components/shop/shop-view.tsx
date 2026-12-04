@@ -9,17 +9,20 @@ import { ProductCard } from "@/components/product/product-card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { categoryBySlug } from "@/data/categories";
+import { useStorefront } from "@/components/storefront-context";
 import { fa, faRating } from "@/lib/format";
 import { EMPTY_QUERY, PAGE_SIZES, SORTS, shopHref, type ShopQuery, type ShopResult, type SortKey } from "@/lib/shop-query";
 import { Filters } from "./filters";
 
-function activeFilters(q: ShopQuery) {
+function activeFilters(q: ShopQuery, categoryBySlug: Record<string, { name: string }>) {
   const chips: { label: string; change: Partial<ShopQuery> }[] = [];
   if (q.q) chips.push({ label: `جست‌وجو: ${q.q}`, change: { q: "" } });
-  for (const cat of q.cat) chips.push({ label: categoryBySlug[cat].name, change: { cat: q.cat.filter((x) => x !== cat) } });
-  for (const key of ["type", "brand", "material", "flavor"] as const) {
+  for (const cat of q.cat) chips.push({ label: categoryBySlug[cat]?.name ?? cat, change: { cat: q.cat.filter((x) => x !== cat) } });
+  for (const key of ["type", "brand"] as const) {
     for (const value of q[key]) chips.push({ label: value, change: { [key]: q[key].filter((x) => x !== value) } });
+  }
+  for (const [slug, values] of Object.entries(q.attrs)) {
+    for (const value of values) chips.push({ label: value, change: { attrs: { ...q.attrs, [slug]: values.filter((x) => x !== value) } } });
   }
   if (q.min) chips.push({ label: `از ${fa(q.min)} تومان`, change: { min: 0 } });
   if (q.max) chips.push({ label: `تا ${fa(q.max)} تومان`, change: { max: 0 } });
@@ -55,7 +58,8 @@ export function ShopView({ query: committed, result }: { query: ShopQuery; resul
   }
 
   const reset = () => update({ ...EMPTY_QUERY, sort: query.sort, per: query.per, view: query.view });
-  const chips = activeFilters(query);
+  const { categoryBySlug } = useStorefront();
+  const chips = activeFilters(query, categoryBySlug);
   const { items, total, pages, page } = result;
   const pageHref = (n: number) => shopHref({ ...committed, page: n });
   const pageButton = "grid h-9 min-w-9 place-items-center rounded-lg px-2 text-xs hover:bg-secondary";

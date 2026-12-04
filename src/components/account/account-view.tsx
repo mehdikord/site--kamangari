@@ -6,11 +6,9 @@ import { GitCompareArrows, Heart, LogOut, Truck } from "lucide-react";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Loading } from "@/components/shared/loading";
 import { Button } from "@/components/ui/button";
-import { productById } from "@/data/catalog";
-import { fa, faDate, faText, toman } from "@/lib/format";
-import { useReady, useShop, type Order } from "@/lib/store";
-
-const STATUS: Record<Order["status"], string> = { paid: "در حال آماده‌سازی", pending: "در انتظار پرداخت", failed: "پرداخت ناموفق" };
+import { faDate, faText, toman } from "@/lib/format";
+import { orderHref } from "@/lib/order-view";
+import { useReady, useShop } from "@/lib/store";
 
 const LINKS = [
   ["/wishlist", "علاقه‌مندی‌ها", Heart],
@@ -53,24 +51,22 @@ export function AccountView() {
         {!orders.length && <p className="rounded-2xl bg-mist p-4 text-xs text-muted-foreground">سفارشی ثبت نشده است. <Link href="/shop" className="text-brand underline">مشاهده‌ی فروشگاه</Link>.</p>}
         <ul className="space-y-3">
           {orders.map((order) => (
-            <li key={order.id} className="rounded-2xl border p-3.5">
+            <li key={order.code} className="rounded-2xl border p-3.5">
               <div className="flex flex-wrap justify-between gap-2 text-xs">
                 <p>
-                  <span dir="ltr" className="font-bold">{order.id}</span>
+                  <span dir="ltr" className="font-bold">{order.code}</span>
                   <span className="block text-xs text-muted-foreground">{faDate(order.createdAt)}</span>
                 </p>
-                <p className="font-semibold">{STATUS[order.status]}</p>
               </div>
               <div className="my-3 flex flex-wrap gap-2">
-                {order.items.slice(0, 6).map((item) => (
-                  <Image key={`${item.id}:${item.option}`} src={productById.get(item.id)?.images[0] ?? item.image} alt={item.name} width={64} height={64} className="size-14 rounded-lg bg-muted object-contain" />
+                {order.images.map((src, i) => (
+                  <Image key={`${src}:${i}`} src={src} alt="" width={64} height={64} className="size-14 rounded-lg bg-muted object-contain" />
                 ))}
-                {order.items.length > 6 && <span className="grid size-14 place-items-center rounded-lg bg-muted text-sm">{fa(order.items.length - 6)}+</span>}
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-bold">{toman(order.totals.total)}</span>
+                <span className="text-sm font-bold">{toman(order.total)}</span>
                 <Button asChild size="sm" variant="outline">
-                  <Link href={`/invoice?id=${order.id}`}>{order.status === "paid" ? "مشاهده‌ی فاکتور" : "فاکتور و پرداخت"}</Link>
+                  <Link href={orderHref("/invoice", order)}>فاکتور و وضعیت سفارش</Link>
                 </Button>
               </div>
             </li>

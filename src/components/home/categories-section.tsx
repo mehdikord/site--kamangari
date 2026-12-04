@@ -3,14 +3,14 @@ import Link from "next/link";
 import { LayoutGrid } from "lucide-react";
 import { CategoryIcon } from "@/components/brand/category-icon";
 import { SectionHead } from "@/components/shared/section-head";
-import { categories } from "@/data/categories";
+import type { Category } from "@/data/types";
 import { fa } from "@/lib/format";
 import { shopHref } from "@/lib/shop-query";
 
 const tile = "group flex h-full flex-col rounded-2xl p-1.5 text-center transition-transform duration-200 hover:-translate-y-1 lg:p-2";
 const chip = "absolute start-0 top-0 grid size-6 place-items-center rounded-lg bg-white lg:size-7";
 
-export function CategoriesSection({ counts, total }: { counts: Record<string, number>; total: number }) {
+export function CategoriesSection({ categories, counts, total }: { categories: Category[]; counts: Record<string, number>; total: number }) {
   return (
     <section aria-label="دسته‌بندی‌ها" className="shell pt-9 lg:pt-12">
       <SectionHead icon={LayoutGrid} title="دسته‌بندی‌ها" />
@@ -21,7 +21,7 @@ export function CategoriesSection({ counts, total }: { counts: Record<string, nu
               <span className="relative block aspect-square">
                 <Image src={category.image} alt="" fill sizes="(min-width: 64rem) 9rem, 25vw" className="object-contain p-1 transition-transform duration-300 group-hover:scale-110" />
                 <span className={chip} style={{ color: category.ink }}>
-                  <CategoryIcon slug={category.slug} className="size-3.5 lg:size-4" />
+                  <CategoryIcon icon={category.icon} className="size-3.5 lg:size-4" />
                 </span>
               </span>
               <span className="mt-1 block truncate text-[0.7rem] font-semibold sm:text-[0.8125rem]">{category.name}</span>

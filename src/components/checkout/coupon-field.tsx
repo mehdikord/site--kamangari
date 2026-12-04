@@ -1,30 +1,33 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { TicketPercent, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { latinDigits, toman } from "@/lib/format";
-import { COUPONS, couponError, findCoupon } from "@/lib/pricing";
 import { useCart, useShop } from "@/lib/store";
+import { checkCoupon } from "@/server/storefront-actions";
 
 export function CouponField() {
   const { totals } = useCart();
-  const stored = useShop((s) => s.coupon);
+  const saved = useShop((s) => s.coupon);
   const setCoupon = useShop((s) => s.setCoupon);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const saved = findCoupon(stored);
+  const [pending, start] = useTransition();
 
   function apply(value: string) {
     const normalized = latinDigits(value).trim().toUpperCase();
-    const problem = couponError(normalized, totals.subtotal);
-    setError(problem);
-    if (problem) return;
-    setCoupon(normalized);
-    setCode("");
-    toast.success("کد تخفیف اعمال شد");
+    if (!normalized) return setError("لطفاً کد تخفیف را وارد کنید.");
+    setError(null);
+    start(async () => {
+      const result = await checkCoupon({ code: normalized, subtotal: totals.subtotal });
+      if (!result.ok) return setError(result.fieldErrors?.code ?? result.error);
+      setCoupon(result.data);
+      setCode("");
+      toast.success("کد تخفیف اعمال شد");
+    });
   }
 
   if (saved) {
@@ -40,7 +43,7 @@ export function CouponField() {
           </button>
         </div>
         <p className={totals.coupon ? "text-muted-foreground" : "text-danger"}>
-          {totals.coupon ? saved.label : `این کد از خرید ${toman(saved.min)} به بالا فعال می‌شود.`}
+          {totals.coupon ? saved.label : `این کد از خرید ${toman(saved.minSubtotal)} به بالا فعال می‌شود.`}
         </p>
       </div>
     );
@@ -56,6 +59,7 @@ export function CouponField() {
           value={code}
           autoCapitalize="characters"
           autoComplete="off"
+          maxLength={50}
           aria-invalid={!!error}
           aria-describedby="coupon-error"
           onChange={(e) => {
@@ -70,17 +74,9 @@ export function CouponField() {
           }}
           className="h-10"
         />
-        <Button type="button" variant="outline" onClick={() => apply(code)}>اعمال</Button>
+        <Button type="button" variant="outline" disabled={pending} onClick={() => apply(code)}>{pending ? "بررسی…" : "اعمال"}</Button>
       </div>
       <p id="coupon-error" role="alert" className="mt-1 text-xs text-danger empty:hidden">{error}</p>
-      <p className="mt-2 text-[0.7rem] text-muted-foreground">کدهای آزمایشی:</p>
-      <div className="mt-1 flex flex-wrap gap-1.5">
-        {COUPONS.map((coupon) => (
-          <button key={coupon.code} type="button" dir="ltr" title={coupon.label} onClick={() => apply(coupon.code)} className="rounded bg-muted px-2 py-1 text-[0.7rem] hover:bg-secondary">
-            {coupon.code}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

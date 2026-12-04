@@ -1,6 +1,8 @@
+"use client";
+
 import Link from "next/link";
 import { cn } from "cn";
-import { site } from "@/config/site";
+import { useSite } from "@/components/storefront-context";
 
 /** A bow and arrow reduced to three strokes. */
 export function Mark({ className }: { className?: string }) {
@@ -14,6 +16,7 @@ export function Mark({ className }: { className?: string }) {
 }
 
 export function Logo({ className, onClick }: { className?: string; onClick?: () => void }) {
+  const site = useSite();
   return (
     <Link href="/" onClick={onClick} aria-label={`${site.name}، صفحه‌ی اصلی`} className={cn("flex shrink-0 items-center gap-2.5", className)}>
       <Mark />

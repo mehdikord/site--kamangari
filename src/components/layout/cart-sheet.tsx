@@ -37,7 +37,7 @@ export function CartSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
                       <Link href={`/product/${line.product.slug}`} onClick={close} className="line-clamp-2 text-sm font-semibold">{line.product.name}</Link>
                       {line.product.options.length > 1 && <p className="text-xs text-muted-foreground">{line.selected.label}</p>}
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                        <Quantity value={line.qty} max={line.product.stock} label={line.product.name} className="h-9" onChange={(n) => setQty(line.id, line.option, n)} onRemove={() => remove(line.id, line.option)} />
+                        <Quantity value={line.qty} max={line.product.stock} label={line.product.name} className="h-9" onChange={(n) => setQty(line.product, line.option, n)} onRemove={() => remove(line.id, line.option)} />
                         <span className="text-sm font-bold">{toman(line.total)}</span>
                       </div>
                     </div>

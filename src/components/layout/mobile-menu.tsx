@@ -6,8 +6,7 @@ import { CategoryIcon } from "@/components/brand/category-icon";
 import { Logo } from "@/components/brand/logo";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { site } from "@/config/site";
-import { categories } from "@/data/categories";
+import { useStorefront } from "@/components/storefront-context";
 import { shopHref } from "@/lib/shop-query";
 
 const QUICK: [string, string, LucideIcon, string, string][] = [
@@ -27,6 +26,7 @@ const LINKS = [
 ];
 
 export function MobileMenu({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { site, categories } = useStorefront();
   const close = () => onOpenChange(false);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -56,7 +56,7 @@ export function MobileMenu({ open, onOpenChange }: { open: boolean; onOpenChange
                 <AccordionTrigger className="items-center py-2 hover:no-underline">
                   <span className="flex items-center gap-2.5">
                     <span className="grid size-9 place-items-center rounded-xl" style={{ background: c.tint, color: c.ink }}>
-                      <CategoryIcon slug={c.slug} className="size-4" />
+                      <CategoryIcon icon={c.icon} className="size-4" />
                     </span>
                     {c.name}
                   </span>

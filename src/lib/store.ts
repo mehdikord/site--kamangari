@@ -3,13 +3,13 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
-import { productById } from "@/data/catalog";
-import type { Review } from "@/data/types";
-import { getTotals, priceLines, type CartLine, type Totals } from "./pricing";
+import { useStorefront } from "@/components/storefront-context";
+import { useProducts } from "./catalog-client";
+import { getTotals, priceLines, type CartLine, type CouponInfo } from "./pricing";
 
 /*
- * The mock has no backend: cart, login, orders and reviews live in this browser.
- * Components should only use the hooks exported here, so an API can replace it later.
+ * Browser-side state: the cart, saved lists and the buyer's own order references.
+ * Prices, stock and coupons always come from the server, which recomputes everything when an order is placed.
  */
 
 export interface Customer {
@@ -23,52 +23,40 @@ export interface Customer {
   note: string;
 }
 
-export interface OrderItem extends CartLine {
-  slug: string;
-  name: string;
-  image: string;
-  optionLabel: string;
-  unit: number;
-  total: number;
-}
-
-export interface Order {
-  id: string;
+/** Enough to list an order and open it again; the details stay on the server. */
+export interface OrderRef {
+  code: string;
+  key: string;
   createdAt: number;
-  status: "pending" | "paid" | "failed";
-  customer: Customer;
-  shippingName: string;
-  items: OrderItem[];
-  totals: Omit<Totals, "coupon"> & { couponCode: string | null };
-  reference?: string;
+  total: number;
+  images: string[];
 }
 
 interface ShopState {
   cart: CartLine[];
-  coupon: string | null;
+  coupon: CouponInfo | null;
   wishlist: number[];
   compare: number[];
   recent: number[];
   user: { mobile: string } | null;
   customer: Customer | null;
-  orders: Order[];
-  reviews: Record<string, Review[]>;
-  /** Returns how many units fitted within stock. */
-  add: (id: number, option: string, qty?: number) => number;
-  setQty: (id: number, option: string, qty: number) => void;
+  orders: OrderRef[];
+  /** Adds within the given stock; returns how many units fitted. */
+  add: (product: { id: number; stock: number }, option: string, qty?: number) => number;
+  setQty: (product: { id: number; stock: number }, option: string, qty: number) => void;
   remove: (id: number, option: string) => void;
   restore: (line: CartLine, index: number) => void;
   clear: () => void;
-  setCoupon: (code: string | null) => void;
+  setCoupon: (coupon: CouponInfo | null) => void;
   toggleWish: (id: number) => void;
   /** False when four products are already being compared. */
   toggleCompare: (id: number) => boolean;
   view: (id: number) => void;
   login: (mobile: string) => void;
   logout: () => void;
-  placeOrder: (order: Order) => void;
-  settleOrder: (id: string, success: boolean, reference?: string) => void;
-  addReview: (productId: number, review: Review) => void;
+  rememberOrder: (order: OrderRef, customer: Customer) => void;
+  /** Takes what was paid for out of the cart; anything added afterwards stays. */
+  removePurchased: (items: CartLine[]) => void;
 }
 
 const reservedElsewhere = (cart: CartLine[], id: number, option: string) =>
@@ -99,7 +87,7 @@ const safeStorage: StateStorage = {
   },
 };
 
-export const STORAGE_KEY = "kamangiri-shop-v1";
+export const STORAGE_KEY = "kamangiri-shop-v2";
 
 export const useShop = create<ShopState>()(
   persist(
@@ -112,23 +100,21 @@ export const useShop = create<ShopState>()(
       user: null,
       customer: null,
       orders: [],
-      reviews: {},
 
-      add(id, option, qty = 1) {
+      add(product, option, qty = 1) {
         const { cart } = get();
-        const stock = productById.get(id)?.stock ?? 0;
-        const current = cart.find((l) => l.id === id && l.option === option);
+        const current = cart.find((l) => l.id === product.id && l.option === option);
         const before = current?.qty ?? 0;
-        const next = Math.min(before + qty, stock - reservedElsewhere(cart, id, option));
+        const next = Math.min(before + qty, product.stock - reservedElsewhere(cart, product.id, option));
         if (next <= before) return 0;
-        set({ cart: current ? cart.map((l) => (l === current ? { ...l, qty: next } : l)) : [...cart, { id, option, qty: next }] });
+        set({ cart: current ? cart.map((l) => (l === current ? { ...l, qty: next } : l)) : [...cart, { id: product.id, option, qty: next }] });
         return next - before;
       },
-      setQty(id, option, qty) {
+      setQty(product, option, qty) {
         const { cart } = get();
-        const limit = (productById.get(id)?.stock ?? 0) - reservedElsewhere(cart, id, option);
+        const limit = product.stock - reservedElsewhere(cart, product.id, option);
         const next = Math.max(1, Math.min(Math.floor(qty) || 1, limit));
-        set({ cart: cart.map((l) => (l.id === id && l.option === option ? { ...l, qty: next } : l)) });
+        set({ cart: cart.map((l) => (l.id === product.id && l.option === option ? { ...l, qty: next } : l)) });
       },
       remove: (id, option) => set((s) => ({ cart: s.cart.filter((l) => l.id !== id || l.option !== option) })),
       restore: (line, index) =>
@@ -151,24 +137,24 @@ export const useShop = create<ShopState>()(
       login: (mobile) => set({ user: { mobile } }),
       // signing out on a shared device should not leave the previous address or orders behind
       logout: () => set({ user: null, customer: null, orders: [] }),
-      placeOrder: (order) => set((s) => ({ orders: [order, ...s.orders], customer: order.customer })),
-      settleOrder: (id, success, reference) =>
-        set((s) => {
-          const order = s.orders.find((o) => o.id === id);
-          if (!order || order.status === "paid") return s;
-          const orders = s.orders.map((o) => (o.id === id ? { ...o, status: success ? ("paid" as const) : ("failed" as const), reference } : o));
-          if (!success) return { orders };
-          // only remove what was paid for; anything added afterwards stays in the cart
-          const cart = s.cart.flatMap((line) => {
-            const bought = order.items.find((i) => i.id === line.id && i.option === line.option);
+      rememberOrder: (order, customer) => set((s) => ({ orders: [order, ...s.orders.filter((o) => o.code !== order.code)].slice(0, 50), customer })),
+      removePurchased: (items) =>
+        set((s) => ({
+          coupon: null,
+          cart: s.cart.flatMap((line) => {
+            const bought = items.find((i) => i.id === line.id && i.option === line.option);
             const left = line.qty - (bought?.qty ?? 0);
             return left > 0 ? [{ ...line, qty: left }] : [];
-          });
-          return { orders, cart, coupon: null };
-        }),
-      addReview: (productId, review) => set((s) => ({ reviews: { ...s.reviews, [productId]: [review, ...(s.reviews[productId] ?? [])] } })),
+          }),
+        })),
     }),
-    { name: STORAGE_KEY, version: 1, skipHydration: true, storage: createJSONStorage(() => safeStorage) },
+    {
+      name: STORAGE_KEY,
+      version: 2,
+      skipHydration: true,
+      storage: createJSONStorage(() => safeStorage),
+      partialize: ({ cart, coupon, wishlist, compare, recent, user, customer, orders }) => ({ cart, coupon, wishlist, compare, recent, user, customer, orders }),
+    },
   ),
 );
 
@@ -181,12 +167,16 @@ export function useReady() {
   );
 }
 
+/** The cart priced with current server data. `ready` turns true once the saved cart and its products have loaded. */
 export function useCart() {
-  const ready = useReady();
+  const hydrated = useReady();
   const cart = useShop((s) => s.cart);
   const coupon = useShop((s) => s.coupon);
+  const { freeShippingFrom } = useStorefront();
+  const ids = useMemo(() => [...new Set(cart.map((l) => l.id))], [cart]);
+  const { byId, loaded } = useProducts(ids);
   return useMemo(() => {
-    const lines = priceLines(cart);
-    return { ready, lines, totals: getTotals(lines, coupon) };
-  }, [ready, cart, coupon]);
+    const lines = priceLines(cart, byId);
+    return { ready: hydrated && loaded, lines, totals: getTotals(lines, coupon, undefined, freeShippingFrom) };
+  }, [hydrated, loaded, cart, byId, coupon, freeShippingFrom]);
 }

@@ -1,20 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { ArrowUp, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { normalizeMobile } from "@/lib/format";
+import { subscribeNewsletter } from "@/server/storefront-actions";
 
 export function NewsletterForm() {
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
+  const [pending, start] = useTransition();
 
-  function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!normalizeMobile(value)) return setError("لطفاً شماره‌ی موبایل معتبر وارد کنید.");
+    const website = String(new FormData(event.currentTarget).get("website") ?? "");
     setError("");
-    setValue("");
-    toast.success("عضویت شما در خبرنامه ثبت شد", { description: "این فرم نمایشی است و پیامکی ارسال نمی‌شود." });
+    start(async () => {
+      const result = await subscribeNewsletter({ mobile: value, website });
+      if (!result.ok) return setError(Object.values(result.fieldErrors ?? {})[0] ?? result.error);
+      setValue("");
+      toast.success("عضویت شما در خبرنامه ثبت شد", { description: "اخبار محصولات جدید و تخفیف‌ها برایتان پیامک می‌شود." });
+    });
   }
 
   return (
@@ -40,7 +47,8 @@ export function NewsletterForm() {
             className="h-12 w-full rounded-2xl border border-input bg-white pr-10 pl-3 text-left text-base outline-none placeholder:text-muted-foreground/70 focus-visible:border-carbon aria-invalid:border-danger sm:text-sm"
           />
         </div>
-        <button type="submit" className="h-12 shrink-0 rounded-2xl bg-carbon px-5 text-[0.8125rem] font-semibold text-white transition-colors hover:bg-brand">عضویت</button>
+        <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
+        <button type="submit" disabled={pending} className="h-12 disabled:opacity-60 shrink-0 rounded-2xl bg-carbon px-5 text-[0.8125rem] font-semibold text-white transition-colors hover:bg-brand">عضویت</button>
       </div>
       <p id="newsletter-error" role="alert" className="mt-1.5 text-xs text-danger empty:hidden">{error}</p>
     </form>

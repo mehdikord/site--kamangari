@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { CircleCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { normalizeMobile } from "@/lib/format";
+import { sendInquiry } from "@/server/storefront-actions";
 
 interface Props {
+  type: "CONTACT" | "WHOLESALE";
   title: string;
   subjectLabel: string;
   subjects: string[];
@@ -15,19 +17,27 @@ interface Props {
   placeholder: string;
 }
 
-/** Mock form: validates and confirms, sends nothing. */
-export function RequestForm({ title, subjectLabel, subjects, action, placeholder }: Props) {
+/** Contact and wholesale requests; they arrive in the admin panel under پیام‌ها. */
+export function RequestForm({ type, title, subjectLabel, subjects, action, placeholder }: Props) {
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [pending, start] = useTransition();
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    if (String(data.get("name")).trim().length < 2) return setError("نام را وارد کنید.");
-    if (!normalizeMobile(String(data.get("mobile")))) return setError("لطفاً شماره‌ی موبایل معتبر وارد کنید.");
-    if (String(data.get("message")).trim().length < 5) return setError("لطفاً توضیح کوتاهی وارد کنید.");
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const field = (key: string) => String(data.get(key) ?? "");
+    if (field("name").trim().length < 2) return setError("نام را وارد کنید.");
+    if (!normalizeMobile(field("mobile"))) return setError("لطفاً شماره‌ی موبایل معتبر وارد کنید.");
+    if (field("message").trim().length < 5) return setError("لطفاً توضیح کوتاهی وارد کنید.");
     setError("");
-    setDone(true);
+    start(async () => {
+      const result = await sendInquiry({ type, name: field("name"), mobile: field("mobile"), subject: field("subject"), message: field("message"), website: field("website") });
+      if (!result.ok) return setError(Object.values(result.fieldErrors ?? {})[0] ?? result.error);
+      form.reset();
+      setDone(true);
+    });
   }
 
   if (done) {
@@ -35,7 +45,7 @@ export function RequestForm({ title, subjectLabel, subjects, action, placeholder
       <div role="status" className="self-start rounded-2xl border p-6 text-center">
         <CircleCheck className="mx-auto size-9 text-success" />
         <h2 className="heading mt-2 text-base">درخواست ثبت شد</h2>
-        <p className="text-xs text-muted-foreground">این فرم نمایشی است و اطلاعات آن ارسال نمی‌شود.</p>
+        <p className="text-xs text-muted-foreground">کارشناسان ما به‌زودی با شما تماس می‌گیرند.</p>
         <Button variant="outline" className="mt-5" onClick={() => setDone(false)}>ثبت درخواست جدید</Button>
       </div>
     );
@@ -66,8 +76,9 @@ export function RequestForm({ title, subjectLabel, subjects, action, placeholder
         توضیح
         <Textarea name="message" rows={5} placeholder={placeholder} className="mt-1.5 min-h-28 bg-white text-base font-normal sm:text-sm" />
       </label>
+      <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
       <p role="alert" className="text-xs text-danger empty:hidden">{error}</p>
-      <Button type="submit" size="lg" variant="brand" className="w-full">{action}</Button>
+      <Button type="submit" size="lg" variant="brand" className="w-full" disabled={pending}>{pending ? "در حال ارسال…" : action}</Button>
     </form>
   );
 }

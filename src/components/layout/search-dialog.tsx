@@ -1,23 +1,52 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { categories } from "@/data/categories";
+import { useStorefront } from "@/components/storefront-context";
 import { fa, toman } from "@/lib/format";
-import { basePrice } from "@/lib/product";
-import { searchProducts, shopHref } from "@/lib/shop-query";
+import { shopHref } from "@/lib/shop-query";
+
+interface SearchResult {
+  total: number;
+  items: { id: number; slug: string; name: string; type: string; image: string; price: number }[];
+}
+
+/** Debounced server search; keeps the last answer while the next one loads. */
+function useSearch(term: string) {
+  const [state, setState] = useState<{ term: string; result: SearchResult } | null>(null);
+  const query = term.trim();
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+        if (response.ok) setState({ term: query, result: (await response.json()) as SearchResult });
+      } catch {
+        // aborted or offline: keep the previous results
+      }
+    }, 180);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+  return { result: query ? state?.result : undefined, pending: !!query && state?.term !== query };
+}
 
 const SUGGESTIONS = ["زغال نارگیل", "فندک زیپو", "قلیان استیل", "شلنگ", "پیپ"];
 
 function SearchPanel({ close }: { close: () => void }) {
   const router = useRouter();
   const [term, setTerm] = useState("");
+  const { categories } = useStorefront();
   const deferred = useDeferredValue(term);
-  const results = searchProducts(deferred);
+  const { result, pending } = useSearch(deferred);
+  const results = result?.items ?? [];
 
   return (
     <>
@@ -51,24 +80,26 @@ function SearchPanel({ close }: { close: () => void }) {
               ))}
             </div>
           </>
+        ) : !result && pending ? (
+          <p className="py-8 text-center text-muted-foreground">در حال جست‌وجو…</p>
         ) : results.length ? (
           <>
             <ul>
-              {results.slice(0, 6).map((product) => (
+              {results.map((product) => (
                 <li key={product.id}>
                   <Link href={`/product/${product.slug}`} onClick={close} className="flex items-center gap-3 rounded-lg p-2 hover:bg-muted">
-                    <Image src={product.images[0]} alt="" width={56} height={56} className="size-14 shrink-0 object-contain" />
+                    <Image src={product.image} alt="" width={56} height={56} className="size-14 shrink-0 object-contain" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{product.name}</span>
                       <span className="block text-xs text-muted-foreground">{product.type}</span>
                     </span>
-                    <span className="shrink-0 text-xs font-bold sm:text-sm">{toman(basePrice(product))}</span>
+                    <span className="shrink-0 text-xs font-bold sm:text-sm">{toman(product.price)}</span>
                   </Link>
                 </li>
               ))}
             </ul>
             <Link href={shopHref({ q: deferred.trim() })} onClick={close} className="mt-2 block rounded-lg bg-muted p-3 text-center font-semibold text-brand">
-              مشاهده‌ی {fa(results.length)} نتیجه
+              مشاهده‌ی {fa(result?.total ?? 0)} نتیجه
             </Link>
           </>
         ) : (

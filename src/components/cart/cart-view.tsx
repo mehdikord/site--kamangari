@@ -14,15 +14,12 @@ import { Loading } from "@/components/shared/loading";
 import { Quantity } from "@/components/shared/quantity";
 import { SectionHead } from "@/components/shared/section-head";
 import { Button } from "@/components/ui/button";
-import { categoryBySlug } from "@/data/categories";
-import { products } from "@/data/catalog";
+import { useStorefront } from "@/components/storefront-context";
+import type { ProductCard } from "@/data/types";
 import { fa, toman } from "@/lib/format";
 import type { PricedLine } from "@/lib/pricing";
-import { byPopular } from "@/lib/product";
 import { useCart, useShop } from "@/lib/store";
 import { FreeShippingMeter } from "./free-shipping-meter";
-
-const EXTRAS = ["زغال", "انبر و فویل", "سوخت فندک", "کاغذ و فیلتر", "سری قلیان"];
 
 function CartRow({ line, index }: { line: PricedLine; index: number }) {
   const setQty = useShop((s) => s.setQty);
@@ -30,7 +27,8 @@ function CartRow({ line, index }: { line: PricedLine; index: number }) {
   const restore = useShop((s) => s.restore);
   const { product, selected } = line;
   const before = (selected.was ?? selected.price) * line.qty;
-  const toGo = product.bulk.min - line.qty;
+  const bulk = product.bulk;
+  const toGo = bulk ? bulk.min - line.qty : Infinity;
 
   function removeWithUndo() {
     remove(line.id, line.option);
@@ -60,14 +58,14 @@ function CartRow({ line, index }: { line: PricedLine; index: number }) {
           </div>
           <p className="mt-1 text-xs text-muted-foreground">هر عدد {toman(selected.price)}</p>
           <p className="mt-1 text-xs font-semibold text-success empty:hidden">
-            {line.bulkApplied
-              ? `تخفیف عمده‌ی ${fa(product.bulk.percent)}٪ فعال است`
-              : toGo <= 3 && product.bulk.min <= product.stock
-                ? `${fa(toGo)} عدد دیگر تا ${fa(product.bulk.percent)}٪ تخفیف عمده`
+            {bulk && line.bulkApplied
+              ? `تخفیف عمده‌ی ${fa(bulk.percent)}٪ فعال است`
+              : bulk && toGo <= 3 && bulk.min <= product.stock
+                ? `${fa(toGo)} عدد دیگر تا ${fa(bulk.percent)}٪ تخفیف عمده`
                 : null}
           </p>
           <div className="mt-auto flex flex-wrap items-end justify-between gap-3 pt-3">
-            <Quantity value={line.qty} max={product.stock} label={product.name} onChange={(n) => setQty(line.id, line.option, n)} />
+            <Quantity value={line.qty} max={product.stock} label={product.name} onChange={(n) => setQty(product, line.option, n)} />
             <p className="text-end">
               {before > line.total && <del className="block text-xs text-muted-foreground">{toman(before)}</del>}
               <motion.span key={line.total} initial={{ opacity: 0.2, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="inline-block text-sm font-bold">
@@ -81,7 +79,9 @@ function CartRow({ line, index }: { line: PricedLine; index: number }) {
   );
 }
 
-export function CartView() {
+/** `suggestions`: popular in-stock add-ons chosen on the server. */
+export function CartView({ suggestions: candidates }: { suggestions: ProductCard[] }) {
+  const { categoryBySlug } = useStorefront();
   const { ready, lines, totals } = useCart();
   const clear = useShop((s) => s.clear);
   const restore = useShop((s) => s.restore);
@@ -89,7 +89,7 @@ export function CartView() {
   if (!ready) return <Loading />;
   if (!lines.length) return <EmptyState title="سبد خرید شما خالی است" text="کالاهای انتخابی شما در این بخش نمایش داده می‌شوند." />;
 
-  const suggestions = products.filter((p) => EXTRAS.includes(p.type) && p.stock > 0 && !lines.some((l) => l.id === p.id)).sort(byPopular).slice(0, 8);
+  const suggestions = candidates.filter((p) => !lines.some((l) => l.id === p.id)).slice(0, 8);
 
   function clearWithUndo() {
     const backup = lines.map(({ id, option, qty }) => ({ id, option, qty }));
@@ -126,13 +126,13 @@ export function CartView() {
               <Link href="/checkout">ادامه و ثبت مشخصات</Link>
             </Button>
           </div>
-          {lines.some((l) => categoryBySlug[l.product.category].tobacco) && <HealthWarning className="mt-4" />}
+          {lines.some((l) => categoryBySlug[l.product.category]?.tobacco) && <HealthWarning className="mt-4" />}
         </aside>
       </div>
-      <section className="shell pb-2">
+      {suggestions.length > 0 && <section className="shell pb-2">
         <SectionHead title="محصولات پیشنهادی" />
         <ProductRail products={suggestions} label="پیشنهاد برای سبد" />
-      </section>
+      </section>}
     </>
   );
 }

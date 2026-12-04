@@ -8,59 +8,18 @@ import { useInView } from "motion/react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { productBySlug } from "@/data/catalog";
-import type { Product } from "@/data/types";
+import type { ProductCard } from "@/data/types";
+import { primeProducts } from "@/lib/catalog-client";
 import { toman } from "@/lib/format";
 import { useShop } from "@/lib/store";
 import type { QalyanOptions } from "@/three/qalyan";
+import { GROUPS } from "./builder-groups";
 
 const BuilderCanvas = dynamic(() => import("./builder-canvas"), { ssr: false });
 
-interface Choice {
-  slug: string;
-  label: string;
-  look: Partial<QalyanOptions>;
-}
-
-// each choice is a real catalogue product
-const GROUPS: { title: string; choices: Choice[] }[] = [
-  {
-    title: "شیشه",
-    choices: [
-      { slug: "glass-bell", label: "مخروطی آبی", look: { shape: "cone", glass: "#2f6fff" } },
-      { slug: "glass-globe", label: "کروی سرخ", look: { shape: "sphere", glass: "#e0444e" } },
-      { slug: "glass-flask", label: "تراش فیروزه‌ای", look: { shape: "facet", glass: "#19b7b0" } },
-      { slug: "glass-green", label: "کروی دودی", look: { shape: "sphere", glass: "#8fa3b8" } },
-    ],
-  },
-  {
-    title: "تنه و سینی",
-    choices: [
-      { slug: "stem-steel", label: "استیل", look: { stem: "steel" } },
-      { slug: "stem-wood", label: "گردو", look: { stem: "wood" } },
-      { slug: "stem-brass", label: "شامپاینی", look: { stem: "champagne" } },
-    ],
-  },
-  {
-    title: "سری",
-    choices: [
-      { slug: "bowl-black", label: "مشکی", look: { bowl: "#23252c" } },
-      { slug: "bowl-turquoise", label: "فیروزه‌ای", look: { bowl: "#19a7a1" } },
-      { slug: "bowl-clay", label: "سفالی", look: { bowl: "#b8562f" } },
-    ],
-  },
-  {
-    title: "شلنگ",
-    choices: [
-      { slug: "hose-black", label: "مشکی", look: { hose: "#20232a" } },
-      { slug: "hose-blue", label: "آبی", look: { hose: "#2f5fd0" } },
-      { slug: "hose-red", label: "سرخ", look: { hose: "#c93a44" } },
-      { slug: "hose-cream", label: "روشن", look: { hose: "#d9d4cb" } },
-    ],
-  },
-];
-
-export function Builder() {
+/** `parts`: the catalogue products behind the choices; a choice whose product is gone is left out of the total and the cart. */
+export function Builder({ parts }: { parts: ProductCard[] }) {
+  const bySlug = useMemo(() => new Map(parts.map((p) => [p.slug, p])), [parts]);
   const [picked, setPicked] = useState([0, 0, 0, 0]);
   const [ready, setReady] = useState(false);
   const section = useRef<HTMLElement>(null);
@@ -69,14 +28,15 @@ export function Builder() {
 
   const { options, products, total } = useMemo(() => {
     const chosen = GROUPS.map((group, i) => group.choices[picked[i]]);
-    const products = chosen.map((c) => productBySlug.get(c.slug)).filter((p): p is Product => !!p);
+    const products = chosen.map((c) => bySlug.get(c.slug)).filter((p): p is ProductCard => !!p);
     const options: QalyanOptions = { shape: "cone", glass: "#2f6fff", stem: "steel", bowl: "#23252c", hose: "#20232a" };
     for (const choice of chosen) Object.assign(options, choice.look);
     return { options, products, total: products.reduce((sum, p) => sum + p.options[0].price, 0) };
-  }, [picked]);
+  }, [picked, bySlug]);
 
   function addAll() {
-    const added = products.filter((p) => add(p.id, p.options[0].id) > 0).length;
+    primeProducts(products);
+    const added = products.filter((p) => add(p, p.options[0].id) > 0).length;
     if (added === products.length) toast.success("چهار قطعه‌ی انتخابی به سبد خرید افزوده شد");
     else toast.error("موجودی برخی قطعات کافی نیست. لطفاً سبد خرید را بررسی کنید.");
   }

@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
-import { demo } from "@/config/site";
+import { getSettings } from "@/server/queries/settings";
 
-export default function robots(): MetadataRoute.Robots {
-  return { rules: demo.noIndex ? { userAgent: "*", disallow: "/" } : { userAgent: "*", allow: "/" } };
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const { seo } = await getSettings();
+  if (seo.noIndex) return { rules: { userAgent: "*", disallow: "/" } };
+  return { rules: { userAgent: "*", allow: "/", disallow: ["/admins", "/api/", "/cart", "/checkout", "/payment", "/invoice", "/account", "/login"] } };
 }

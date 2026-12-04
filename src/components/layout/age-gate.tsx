@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
-import { site } from "@/config/site";
+import { useSite } from "@/components/storefront-context";
 import { AGE_KEY } from "./age-script";
 
 export function AgeGate() {
+  const site = useSite();
   const [denied, setDenied] = useState(false);
   const confirm = useRef<HTMLButtonElement>(null);
 

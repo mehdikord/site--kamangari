@@ -5,8 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { Plus, Star } from "lucide-react";
 import { cn } from "cn";
-import { categoryBySlug } from "@/data/categories";
-import type { Product } from "@/data/types";
+import { useStorefront } from "@/components/storefront-context";
+import type { ProductCard as Product } from "@/data/types";
 import { fa, faRating } from "@/lib/format";
 import { Price } from "./price";
 import { CompareButton, WishButton } from "./save-buttons";
@@ -21,6 +21,7 @@ interface Props {
 const SIZES = "(min-width: 80rem) 15rem, (min-width: 48rem) 25vw, 50vw";
 
 export function ProductCard({ product, layout = "grid", eager }: Props) {
+  const { categoryBySlug } = useStorefront();
   const imageRef = useRef<HTMLImageElement>(null);
   const addToCart = useAddToCart();
   const list = layout === "list";
@@ -65,16 +66,18 @@ export function ProductCard({ product, layout = "grid", eager }: Props) {
       <div className={cn("flex min-w-0 flex-1 flex-col px-1.5 pb-1", list ? "pt-1" : "pt-2.5")}>
         <div className="flex items-center justify-between gap-2 text-[0.7rem] text-muted-foreground">
           <span className="truncate">{product.type}</span>
-          <span className="flex shrink-0 items-center gap-1">
-            <Star className="size-3 fill-star text-star" aria-hidden="true" />
-            {faRating(product.rating)}
-          </span>
+          {product.reviewsCount > 0 && (
+            <span className="flex shrink-0 items-center gap-1" title={`${fa(product.reviewsCount)} دیدگاه`}>
+              <Star className="size-3 fill-star text-star" aria-hidden="true" />
+              {faRating(product.rating)}
+            </span>
+          )}
         </div>
         <h3 className="mt-0.5 text-[0.8125rem] leading-6 font-semibold sm:text-sm">
           <Link href={href} className={cn("line-clamp-2 break-words hover:text-brand", !list && "min-h-12")}>{product.name}</Link>
         </h3>
         {list && <p className="text-xs leading-6 text-muted-foreground max-sm:hidden">{product.summary}</p>}
-        {list && categoryBySlug[product.category].tobacco && <p className="text-[0.7rem] font-semibold text-danger max-sm:hidden">مخصوص افراد بالای ۱۸ سال؛ دخانیات عامل سرطان است.</p>}
+        {list && categoryBySlug[product.category]?.tobacco && <p className="text-[0.7rem] font-semibold text-danger max-sm:hidden">مخصوص افراد بالای ۱۸ سال؛ دخانیات عامل سرطان است.</p>}
         <div className="mt-auto flex items-end justify-between gap-1 pt-1.5">
           <Price option={option} from={product.options.length > 1} />
           <button

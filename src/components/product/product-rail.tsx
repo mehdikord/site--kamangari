@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "cn";
-import type { Product } from "@/data/types";
+import type { ProductCard as Product } from "@/data/types";
 import { ProductCard } from "./product-card";
 
 interface Props {

@@ -3,13 +3,15 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, ChevronLeft, ChevronRight, Pause, Play, Timer } from "lucide-react";
+import { ArrowLeft, Boxes, ChevronLeft, ChevronRight, Flame, Pause, Play, Puzzle, Sparkles, Timer, Zap } from "lucide-react";
 import { AnimatePresence, animate, motion, useMotionValue, useSpring, useTransform, type MotionValue, type PanInfo } from "motion/react";
 import { cn } from "cn";
 import { Countdown } from "@/components/shared/countdown";
 import { faPlain } from "@/lib/format";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
-import { SLIDES, type Slide, type SlideArt } from "./hero-slides";
+import type { Slide, SlideArt } from "./hero-slides";
+
+const SLIDE_ICONS = { sparkles: Sparkles, zap: Zap, puzzle: Puzzle, flame: Flame, boxes: Boxes };
 
 const DURATION = 6.5;
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -37,7 +39,7 @@ function Art({ art, index, direction, pointerX, pointerY }: { art: SlideArt; ind
 }
 
 function SlideView({ slide, direction, pointerX, pointerY, onLink }: { slide: Slide; direction: number; pointerX: MotionValue<number>; pointerY: MotionValue<number>; onLink: (e: React.MouseEvent) => void }) {
-  const Icon = slide.icon;
+  const Icon = SLIDE_ICONS[slide.icon];
   const words = slide.title.split(" ");
   const tone = slide.dark ? "text-white" : "text-carbon";
   const soft = slide.dark ? "text-white/80" : "text-carbon/75";
@@ -137,7 +139,7 @@ function SlideView({ slide, direction, pointerX, pointerY, onLink }: { slide: Sl
   );
 }
 
-export function HeroSlider() {
+export function HeroSlider({ slides: SLIDES }: { slides: Slide[] }) {
   const reduced = useReducedMotion();
   const [[index, direction], setSlide] = useState([0, 1]);
   const [hovered, setHovered] = useState(false);
@@ -267,7 +269,7 @@ export function HeroSlider() {
 
       <div role="group" aria-label="انتخاب اسلاید" className="mt-3 hidden grid-cols-5 gap-2 lg:grid">
         {SLIDES.map((item, i) => {
-          const Icon = item.icon;
+          const Icon = SLIDE_ICONS[item.icon];
           const active = i === index;
           return (
             <button
