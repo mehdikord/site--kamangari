@@ -18,7 +18,7 @@ const MESSENGER_COLORS: Record<string, string> = {
 
 const SERVICE_LINKS: [string, string][] = [
   ["/track", "پیگیری سفارش"],
-  ["/account", "حساب کاربری"],
+  ["/users", "حساب کاربری"],
   ["/wishlist", "علاقه‌مندی‌ها"],
   ["/compare", "مقایسه‌ی محصولات"],
   ["/faq", "سوالات متداول"],

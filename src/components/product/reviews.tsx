@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { MessageSquareReply, MessageSquareText, Star } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -10,9 +11,13 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Review } from "@/data/types";
 import { fa, faRating } from "@/lib/format";
 import { submitReview } from "@/server/storefront-actions";
+import { fullName } from "@/lib/account";
+import { useShop } from "@/lib/store";
 import { Stars } from "./rating";
 
 function ReviewForm({ productId }: { productId: number }) {
+  const user = useShop((s) => s.user);
+  const signedInName = user?.firstName ? fullName(user) : "";
   const [rating, setRating] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
@@ -65,13 +70,17 @@ function ReviewForm({ productId }: { productId: number }) {
           </label>
         ))}
       </div>
-      <Input name="author" aria-label="نام شما" placeholder="نام شما" maxLength={100} aria-invalid={!!errors.author} />
+      {/* remounts once the session is known, so a signed-in buyer's name is filled in */}
+      <Input key={signedInName} name="author" defaultValue={signedInName} aria-label="نام شما" placeholder="نام شما" maxLength={100} aria-invalid={!!errors.author} />
       <Textarea name="body" aria-label="متن نظر" placeholder="تجربه‌ی خود از کیفیت، اندازه و بسته‌بندی کالا" maxLength={2000} rows={4} aria-invalid={!!errors.body} className="min-h-24 bg-white text-base sm:text-sm" />
       {/* left empty by people; bots that fill every field are ignored */}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
       <Button type="submit" className="w-full" disabled={pending}>{pending ? "در حال ارسال…" : "ارسال نظر"}</Button>
-      <p className="text-[0.7rem] text-muted-foreground">نظرها پس از تأیید کارشناسان نمایش داده می‌شوند.</p>
+      <p className="text-[0.7rem] text-muted-foreground">
+        نظرها پس از تأیید کارشناسان نمایش داده می‌شوند.
+        {user && <> وضعیت دیدگاه‌هایتان را در <Link href="/users/reviews" className="underline">حساب کاربری</Link> ببینید.</>}
+      </p>
     </form>
   );
 }

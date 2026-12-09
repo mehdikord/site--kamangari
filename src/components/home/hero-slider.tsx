@@ -232,7 +232,7 @@ export function HeroSlider({ slides: SLIDES }: { slides: Slide[] }) {
           if (e.key === "ArrowLeft") go(1);
           if (e.key === "ArrowRight") go(-1);
         }}
-        className="relative h-[clamp(26rem,calc(100svh-9.5rem),34rem)] overflow-hidden rounded-3xl bg-carbon sm:h-[30rem] lg:h-[27.5rem] xl:h-[29rem]"
+        className="relative h-[clamp(25rem,calc(100svh-12rem),34rem)] overflow-hidden rounded-3xl bg-carbon sm:h-[30rem] lg:h-[27.5rem] xl:h-[29rem]"
       >
         <motion.div drag="x" dragConstraints={{ left: 0, right: 0 }} dragElastic={0.18} onDragStart={() => (dragged.current = false)} onDragEnd={swipe} className="absolute inset-0 touch-pan-y">
           <AnimatePresence initial={false} custom={direction}>

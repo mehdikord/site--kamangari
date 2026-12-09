@@ -3,10 +3,8 @@ import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Coupon, OrderStatus, Prisma } from "@/generated/prisma/client";
 import type { ProductCard } from "@/data/types";
-import { digitsOnly } from "@/lib/format";
 import { getTotals, priceLines, shippingAvailable, type CartLine, type CouponInfo, type ShippingOption } from "@/lib/pricing";
-import { PROVINCES } from "@/lib/provinces";
-import { mobileField, optionalText, requiredText } from "@/lib/validation";
+import { mobileField, optionalText, postalCodeField, requiredText } from "@/lib/validation";
 import { db } from "../db";
 import { ActionError } from "../errors";
 
@@ -33,17 +31,7 @@ export async function usableCoupon(rawCode: string, client: Tx | typeof db = db)
 
 /* ------------------------------------------------------------------ placing an order */
 
-export const orderInputSchema = z.object({
-  firstName: requiredText("نام", 100, 2),
-  lastName: requiredText("نام خانوادگی", 100, 2),
-  mobile: mobileField(),
-  province: z.enum(PROVINCES, "استان را انتخاب کنید."),
-  city: requiredText("شهر", 100, 2),
-  address: requiredText("نشانی", 500, 10),
-  postalCode: z
-    .string({ error: "کد پستی را وارد کنید." })
-    .transform(digitsOnly)
-    .refine((value) => value.length === 10, "کد پستی باید ۱۰ رقم باشد."),
+const orderCommon = {
   note: optionalText("توضیح سفارش", 300),
   shipping: z.string().trim().min(1, "روش ارسال را انتخاب کنید.").max(50),
   coupon: z.string().trim().max(50).nullish(),
@@ -52,9 +40,58 @@ export const orderInputSchema = z.object({
     .array(z.object({ id: z.number().int().positive(), option: z.string().regex(/^\d{1,18}$/), qty: z.number().int().min(1).max(9999) }))
     .min(1, "سبد خرید خالی است.")
     .max(60, "تعداد اقلام سبد بیش از حد مجاز است."),
-});
+};
+
+/**
+ * Signed-in buyers send one of their saved addresses; guests type the recipient and address in.
+ * Province and city are ids from the provinces and cities tables in both cases.
+ */
+export const orderInputSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("saved"), addressId: z.number({ error: "نشانی تحویل را انتخاب کنید." }).int().positive("نشانی تحویل را انتخاب کنید."), ...orderCommon }),
+  z.object({
+    mode: z.literal("guest"),
+    firstName: requiredText("نام", 100, 2),
+    lastName: requiredText("نام خانوادگی", 100, 2),
+    mobile: mobileField(),
+    provinceId: z.number({ error: "استان را انتخاب کنید." }).int().positive("استان را انتخاب کنید."),
+    cityId: z.number({ error: "شهر را انتخاب کنید." }).int().positive("شهر را انتخاب کنید."),
+    address: requiredText("نشانی", 500, 10),
+    postalCode: postalCodeField(),
+    ...orderCommon,
+  }),
+]);
 
 export type OrderInput = z.output<typeof orderInputSchema>;
+
+interface Recipient {
+  firstName: string;
+  lastName: string;
+  mobile: string;
+  province: string;
+  city: string;
+  address: string;
+  postalCode: string;
+}
+
+/** The recipient and address an order ships to, as text snapshots. */
+async function resolveRecipient(input: OrderInput, userId: bigint | null): Promise<Recipient> {
+  if (input.mode === "saved") {
+    const address = userId ? await db.address.findFirst({ where: { id: BigInt(input.addressId), userId }, include: { province: true, city: true } }) : null;
+    if (!address) throw new ActionError("نشانی انتخاب‌شده پیدا نشد. لطفاً دوباره انتخاب کنید.", { addressId: "نشانی تحویل را انتخاب کنید." });
+    return {
+      firstName: address.receiverFirstName,
+      lastName: address.receiverLastName,
+      mobile: address.receiverMobile,
+      province: address.province.name,
+      city: address.city.name,
+      address: address.address,
+      postalCode: address.postalCode,
+    };
+  }
+  const city = await db.city.findUnique({ where: { id: BigInt(input.cityId) }, include: { province: true } });
+  if (!city || city.provinceId !== BigInt(input.provinceId)) throw new ActionError("شهر انتخاب‌شده در این استان نیست.", { cityId: "شهر را دوباره انتخاب کنید." });
+  return { firstName: input.firstName, lastName: input.lastName, mobile: input.mobile, province: city.province.name, city: city.name, address: input.address, postalCode: input.postalCode };
+}
 
 /** Live product data for the cart lines, straight from the database (not the page cache). */
 async function loadLineProducts(lines: CartLine[]) {
@@ -103,7 +140,9 @@ function newCode() {
  * Validates the cart against current prices and stock, then saves an order awaiting payment.
  * Stock is only taken when the payment settles, so abandoned orders never hold it.
  */
-export async function placeOrder(input: OrderInput, ctx: { ip: string; shipping: ShippingOption[]; freeShippingFrom: number }) {
+export async function placeOrder(input: OrderInput, ctx: { ip: string; userId: bigint | null; shipping: ShippingOption[]; freeShippingFrom: number }) {
+  const recipient = await resolveRecipient(input, ctx.userId);
+
   // merge duplicate lines a tampered client might send
   const merged = new Map<string, CartLine>();
   for (const line of input.lines) {
@@ -127,7 +166,7 @@ export async function placeOrder(input: OrderInput, ctx: { ip: string; shipping:
   }
 
   const method = ctx.shipping.find((m) => m.code === input.shipping);
-  if (!method || !shippingAvailable(method, input.province)) throw new ActionError("روش ارسال انتخاب‌شده برای این نشانی در دسترس نیست.", { shipping: "روش ارسال دیگری انتخاب کنید." });
+  if (!method || !shippingAvailable(method, recipient.province)) throw new ActionError("روش ارسال انتخاب‌شده برای این نشانی در دسترس نیست.", { shipping: "روش ارسال دیگری انتخاب کنید." });
 
   let coupon: Coupon | null = null;
   if (input.coupon) {
@@ -150,15 +189,10 @@ export async function placeOrder(input: OrderInput, ctx: { ip: string; shipping:
           code: newCode(),
           accessToken,
           status: "PENDING_PAYMENT",
+          userId: ctx.userId,
           shippingMethodId: shippingRow?.id ?? null,
           couponId: coupon?.id ?? null,
-          firstName: input.firstName,
-          lastName: input.lastName,
-          mobile: input.mobile,
-          province: input.province,
-          city: input.city,
-          address: input.address,
-          postalCode: input.postalCode,
+          ...recipient,
           customerNote: input.note,
           shippingName: method.name,
           couponCode: totals.coupon ? coupon!.code : null,

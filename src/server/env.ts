@@ -18,6 +18,18 @@ const schema = z.object({
   UPLOAD_MAX_IMAGE_MB: z.coerce.number().positive().default(10),
   UPLOAD_MAX_VIDEO_MB: z.coerce.number().positive().default(200),
   UPLOAD_MAX_FILE_MB: z.coerce.number().positive().default(25),
+  /**
+   * How login codes are delivered. "fake" sends nothing and every code is OTP_TEST_CODE, so sign-in
+   * works before an SMS account is connected; "kavenegar" sends real SMS through Kavenegar.
+   */
+  SMS_DRIVER: z.enum(["fake", "kavenegar"]).default("fake"),
+  OTP_TEST_CODE: z
+    .string()
+    .regex(/^\d{6}$/)
+    .default("123456"),
+  KAVENEGAR_API_KEY: z.string().default(""),
+  /** Name of the verify (lookup) template defined in the Kavenegar panel; its %token is the code. */
+  KAVENEGAR_OTP_TEMPLATE: z.string().default(""),
   /** Test gateway that settles payments without a bank. Always on in development; production needs "true". */
   PAYMENT_SIMULATOR: z
     .enum(["true", "false", ""])

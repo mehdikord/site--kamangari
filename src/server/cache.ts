@@ -9,6 +9,7 @@ export const TAGS = {
   commerce: "commerce",
   blog: "blog",
   reviews: "reviews",
+  locations: "locations",
 } as const;
 
 export type CacheTag = (typeof TAGS)[keyof typeof TAGS];

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "src/app/globals.css"
+        ],
+        "createdAt": "2026-12-09T13:25:10.829Z",
+        "reason": "Claude decision: single-word heat glint on 'جرقه' in the hero motto is the spark metaphor, not decorative heading gradient"
+      }
+    ]
+  }
+}

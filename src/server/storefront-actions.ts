@@ -6,6 +6,7 @@ import { latinDigits } from "@/lib/format";
 import { BUYER_STATUS, STAGE_OF } from "@/lib/order-view";
 import type { CouponInfo } from "@/lib/pricing";
 import { mobileField, optionalText, requiredText } from "@/lib/validation";
+import { currentUser } from "./auth/user-session";
 import { ActionError } from "./errors";
 import { db } from "./db";
 import { publicAction } from "./public-action";
@@ -61,8 +62,9 @@ export const submitReview = publicAction(
     if (website) return quietSuccess(null);
     const product = await db.product.findFirst({ where: { id: BigInt(productId), status: "PUBLISHED" }, select: { id: true } });
     if (!product) throw new ActionError("محصول پیدا نشد.");
+    const user = await currentUser();
     // reviews wait for moderation before they are shown or counted
-    await db.review.create({ data: { productId: product.id, authorName: author, rating, body, ipAddress: ip, status: "PENDING" } });
+    await db.review.create({ data: { productId: product.id, userId: user?.id ?? null, authorName: author, rating, body, ipAddress: ip, status: "PENDING" } });
     return null;
   },
 );
@@ -78,8 +80,8 @@ export const checkCoupon = publicAction("coupon", { max: 20, windowSeconds: 600 
 });
 
 export const placeOrder = publicAction("order", { max: 10, windowSeconds: 900 }, orderInputSchema, async (input, { ip }) => {
-  const [shipping, settings] = await Promise.all([getShippingMethods(), getSettings()]);
-  return createOrder(input, { ip, shipping, freeShippingFrom: settings.commerce.freeShippingFrom });
+  const [shipping, settings, user] = await Promise.all([getShippingMethods(), getSettings(), currentUser()]);
+  return createOrder(input, { ip, userId: user?.id ?? null, shipping, freeShippingFrom: settings.commerce.freeShippingFrom });
 });
 
 /**

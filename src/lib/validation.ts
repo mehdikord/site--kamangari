@@ -97,3 +97,18 @@ export const optionalDate = (label: string) =>
       }
       return date;
     });
+
+/** Iranian national code (کد ملی) with its check digit. */
+export function isNationalCode(value: string) {
+  if (!/^\d{10}$/.test(value) || /^(\d)\1{9}$/.test(value)) return false;
+  const sum = [...value.slice(0, 9)].reduce((total, digit, i) => total + Number(digit) * (10 - i), 0) % 11;
+  const check = Number(value[9]);
+  return sum < 2 ? check === sum : check === 11 - sum;
+}
+
+/** Ten-digit Iranian postal code; accepts Persian digits and separators. */
+export const postalCodeField = () =>
+  z
+    .string({ error: "کد پستی را وارد کنید." })
+    .transform(digitsOnly)
+    .refine((value) => value.length === 10, "کد پستی باید ۱۰ رقم باشد.");

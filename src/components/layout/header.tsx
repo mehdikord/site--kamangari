@@ -11,6 +11,7 @@ import { CategoryIcon } from "@/components/brand/category-icon";
 import { Logo } from "@/components/brand/logo";
 import { Price } from "@/components/product/price";
 import { useStorefront } from "@/components/storefront-context";
+import { fullName } from "@/lib/account";
 import { fa, faText, toman } from "@/lib/format";
 import { shopHref } from "@/lib/shop-query";
 import { useCart, useReady, useShop } from "@/lib/store";
@@ -186,7 +187,7 @@ export function Header() {
     { href: "/shop", label: "فروشگاه", icon: LayoutGrid, count: 0 },
     { href: "/cart", label: "سبد خرید", icon: ShoppingBag, count: cartCount },
     { href: "/wishlist", label: "علاقه‌مندی", icon: Heart, count: 0 },
-    { href: signedIn ? "/account" : "/login", label: "حساب", icon: UserRound, count: 0 },
+    { href: signedIn ? "/users" : "/login", label: "حساب", icon: UserRound, count: 0 },
   ];
   const iconButton = "relative grid size-11 shrink-0 place-items-center rounded-2xl transition-colors hover:bg-mist";
 
@@ -206,13 +207,13 @@ export function Header() {
             <button type="button" onClick={() => setSearch(true)} aria-label="جست‌وجو" className={cn(iconButton, "lg:hidden")}>
               <Search className="size-5" />
             </button>
-            <Link href={signedIn ? "/account" : "/login"} className="hidden h-12 items-center gap-2.5 rounded-2xl px-2 transition-colors hover:bg-mist lg:flex">
+            <Link href={signedIn ? "/users" : "/login"} className="hidden h-12 items-center gap-2.5 rounded-2xl px-2 transition-colors hover:bg-mist lg:flex">
               <span className="grid size-9 place-items-center rounded-xl bg-mist">
                 <UserRound className="size-4.5" />
               </span>
               <span className="leading-tight">
                 <span className="block text-[0.65rem] text-muted-foreground">{signedIn ? "خوش آمدید" : "حساب کاربری"}</span>
-                <span className="block font-semibold whitespace-nowrap" dir={signedIn ? "ltr" : undefined}>{signedIn ? faText(user.mobile) : "ورود | ثبت‌نام"}</span>
+                <span className="block max-w-36 truncate font-semibold whitespace-nowrap" dir={signedIn && !user.firstName ? "ltr" : undefined}>{signedIn ? (user.firstName ? fullName(user) : faText(user.mobile)) : "ورود | ثبت‌نام"}</span>
               </span>
             </Link>
             <Link href="/wishlist" aria-label="علاقه‌مندی‌ها" className={cn(iconButton, "max-lg:hidden")}>
@@ -255,7 +256,7 @@ export function Header() {
 
       <nav aria-label="دسترسی سریع" className="no-print fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
         {tabs.map(({ href, label, icon: Icon, count }) => {
-          const active = pathname === href;
+          const active = href === "/" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
           return (
             <Link key={label} href={href} aria-current={active ? "page" : undefined} className={cn("flex h-16 flex-col items-center justify-center gap-0.5 text-[0.65rem]", active ? "font-bold text-carbon" : "text-muted-foreground")}>
               <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", active && "bg-carbon text-white")}>

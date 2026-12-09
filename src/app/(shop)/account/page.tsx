@@ -1,14 +1,6 @@
-import type { Metadata } from "next";
-import { AccountView } from "@/components/account/account-view";
-import { PageHead } from "@/components/shared/page-head";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "حساب کاربری" };
-
+/** The old account page; the customer panel now lives under /users. */
 export default function AccountPage() {
-  return (
-    <>
-      <PageHead title="حساب کاربری" />
-      <AccountView />
-    </>
-  );
+  redirect("/users");
 }

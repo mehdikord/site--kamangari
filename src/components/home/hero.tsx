@@ -6,11 +6,13 @@ import { Countdown } from "@/components/shared/countdown";
 import type { ProductCard } from "@/data/types";
 import type { Slide } from "./hero-slides";
 import { HeroSlider } from "./hero-slider";
+import { HeroSlogan } from "./hero-slogan";
 
 export function Hero({ featured, slides, siteName }: { featured?: ProductCard; slides: Slide[]; siteName: string }) {
   return (
     <section aria-labelledby="hero-title" className="shell pt-3 lg:pt-4">
       <h1 id="hero-title" className="sr-only">{siteName}؛ فروشگاه تخصصی قلیان، لوازم جانبی و دخانیات</h1>
+      <HeroSlogan />
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_19rem]">
         <HeroSlider slides={slides} />
 

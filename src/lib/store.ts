@@ -4,6 +4,8 @@ import { useMemo, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { useStorefront } from "@/components/storefront-context";
+import { mergeFavorites, setFavorite } from "@/server/account-actions";
+import type { SessionInfo } from "./account";
 import { useProducts } from "./catalog-client";
 import { getTotals, priceLines, type CartLine, type CouponInfo } from "./pricing";
 
@@ -12,12 +14,13 @@ import { getTotals, priceLines, type CartLine, type CouponInfo } from "./pricing
  * Prices, stock and coupons always come from the server, which recomputes everything when an order is placed.
  */
 
+/** A guest's last checkout details, remembered on this device to fill the next checkout. */
 export interface Customer {
   firstName: string;
   lastName: string;
   mobile: string;
-  province: string;
-  city: string;
+  provinceId: number;
+  cityId: number;
   address: string;
   postalCode: string;
   note: string;
@@ -38,7 +41,8 @@ interface ShopState {
   wishlist: number[];
   compare: number[];
   recent: number[];
-  user: { mobile: string } | null;
+  /** The signed-in customer, mirrored from the server session (see syncSession). */
+  user: SessionInfo | null;
   customer: Customer | null;
   orders: OrderRef[];
   /** Adds within the given stock; returns how many units fitted. */
@@ -52,7 +56,9 @@ interface ShopState {
   /** False when four products are already being compared. */
   toggleCompare: (id: number) => boolean;
   view: (id: number) => void;
-  login: (mobile: string) => void;
+  /** After a sign-in or a session check: keeps the wishlist in step with the account's favorites. */
+  signIn: (user: SessionInfo, favorites: number[]) => void;
+  /** Clears what belongs to the account; the server session is ended separately. */
   logout: () => void;
   rememberOrder: (order: OrderRef, customer: Customer) => void;
   /** Takes what was paid for out of the cart; anything added afterwards stays. */
@@ -126,7 +132,13 @@ export const useShop = create<ShopState>()(
         }),
       clear: () => set({ cart: [], coupon: null }),
       setCoupon: (coupon) => set({ coupon }),
-      toggleWish: (id) => set((s) => ({ wishlist: s.wishlist.includes(id) ? s.wishlist.filter((x) => x !== id) : [id, ...s.wishlist] })),
+      toggleWish(id) {
+        const { wishlist, user } = get();
+        const on = !wishlist.includes(id);
+        set({ wishlist: on ? [id, ...wishlist] : wishlist.filter((x) => x !== id) });
+        // best effort: the next session check merges anything a failed call left behind
+        if (user) setFavorite({ productId: id, on }).catch(() => undefined);
+      },
       toggleCompare(id) {
         const { compare } = get();
         if (!compare.includes(id) && compare.length >= 4) return false;
@@ -134,9 +146,15 @@ export const useShop = create<ShopState>()(
         return true;
       },
       view: (id) => set((s) => (s.recent[0] === id ? s : { recent: [id, ...s.recent.filter((x) => x !== id)].slice(0, 12) })),
-      login: (mobile) => set({ user: { mobile } }),
-      // signing out on a shared device should not leave the previous address or orders behind
-      logout: () => set({ user: null, customer: null, orders: [] }),
+      signIn(user, favorites) {
+        const local = get().wishlist;
+        const remote = new Set(favorites);
+        const missing = local.filter((id) => !remote.has(id));
+        if (missing.length) mergeFavorites({ ids: missing.slice(0, 200) }).catch(() => undefined);
+        set({ user, wishlist: [...local, ...favorites.filter((id) => !local.includes(id))] });
+      },
+      // signing out on a shared device should not leave the previous address, orders or wishlist behind
+      logout: () => set({ user: null, customer: null, orders: [], wishlist: [] }),
       rememberOrder: (order, customer) => set((s) => ({ orders: [order, ...s.orders.filter((o) => o.code !== order.code)].slice(0, 50), customer })),
       removePurchased: (items) =>
         set((s) => ({
@@ -157,6 +175,20 @@ export const useShop = create<ShopState>()(
     },
   ),
 );
+
+/** Asks the server who is signed in and brings the local state in line. Called on load and after sign-in. */
+export async function syncSession() {
+  try {
+    const response = await fetch("/api/users/session", { cache: "no-store", headers: { accept: "application/json" } });
+    if (!response.ok) return;
+    const data = (await response.json()) as { user: SessionInfo | null; favorites: number[] };
+    const state = useShop.getState();
+    if (data.user) state.signIn(data.user, data.favorites);
+    else if (state.user) useShop.setState({ user: null });
+  } catch {
+    // offline: keep what the browser remembers
+  }
+}
 
 /** False on the server and until the browser's saved state has loaded. */
 export function useReady() {

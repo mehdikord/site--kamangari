@@ -4,11 +4,11 @@ import { useEffect } from "react";
 import { MotionConfig } from "motion/react";
 import { Direction } from "radix-ui";
 import { Toaster } from "@/components/ui/sonner";
-import { STORAGE_KEY, useShop } from "@/lib/store";
+import { STORAGE_KEY, syncSession, useShop } from "@/lib/store";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
-    void useShop.persist.rehydrate();
+    void Promise.resolve(useShop.persist.rehydrate()).then(syncSession);
     const sync = (event: StorageEvent) => {
       if (event.key === STORAGE_KEY) void useShop.persist.rehydrate();
     };
